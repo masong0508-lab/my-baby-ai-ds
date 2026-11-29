@@ -783,6 +783,7 @@ static void options_screen(int state){
  static const char *const names[4]={"SOUND","FPS DISPLAY","QUIET VISUALS","IDLE ANIMATION"};
  static const char *const explanations[4]={"MUTE MUSIC AND SOUND CUES","SHOW MEASURED FRAME RATE",
   "REDUCE GLITCH EFFECTS","LESS IDLE MOTION, SAME GAME"};
+ static const char *const preview[4]={"NEXT: FEED","NEXT: CHAT","NEXT: PLAY","NEXT: NAP"};
  int selected=(state>>4)&3;
  solid(0,27,256,149,LILAC);
  fit(12,33,"TOUCH A ROW OR PRESS A TO CHANGE",PURPLE,38);
@@ -794,6 +795,8 @@ static void options_screen(int state){
   capsule(185,y+3,53,14,on?MINT:GRAY,TEAL);
   fit(193,y+6,i==3?(on?"FULL":"LESS"):(on?"ON":"OFF"),INK,6);
  }
+ fit(12,166,preview[(state>>6)&3],INK,12);
+ fit(138,166,"NO CARE COST",TEAL,16);
  foot(PURPLE);
  fit(12,181,"B BACK",WHITE,7);
  fit(136,181,"X PREVIEW MOVE",MINT,16);
@@ -1532,6 +1535,17 @@ static void arcade_wall(uint16_t background){
  solid(0,174,256,2,screen_accent);
 }
 /* A quiet status rule instead of an extra dense row of pixel badges. */
+unsigned ui_arcade_redraw_period(const Arcade *a){
+ if(!a)return 0u;
+ switch(a->id){
+ case 0:case 3:case 6:case 7:case 8:case 9:case 11:return 3u;
+ case 4:return 4u;
+ case 2:return a->touch_active?4u:60u;
+ case 13:return 60u; /* Garden's last partial progress needs refresh. */
+ case 1:case 5:case 10:case 12:case 14:case 15:return 0u;
+ default:return 4u;
+ }
+}
 static int clock_width=-1;
 static uint16_t clock_color;
 void ui_arcade_clock(const Arcade *a){
