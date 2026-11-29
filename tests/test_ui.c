@@ -641,6 +641,164 @@ static void observer_overlays(void){
   assert(memcmp(before,screen,sizeof(before))==0);
  }
 }
+typedef struct {
+ int down,x,y;
+ unsigned count,vertices,polygons;
+} TouchDiagFrame;
+
+static void update_touch_diag(TouchDiagFrame frame){
+ ui_touch_observe(frame.down,frame.x,frame.y,frame.count);
+ ui_touch_diag_update(frame.vertices,frame.polygons);
+}
+
+static void draw_touch_diag(const Game *g,const Arcade *a,TouchDiagFrame frame){
+ /* A released stylus retains its last position in the readout. */
+ ui_touch_observe(1,frame.x,frame.y,frame.count);
+ ui_draw(g,a,7,0,0,0,1,"TOUCH DEBUG");
+ update_touch_diag(frame);
+}
+
+static void verify_cursor_frame(const uint16_t *actual,const uint16_t *expected,
+                                const char *stage){
+ unsigned i,changed=0;
+ for(i=0;i<sizeof(screen)/sizeof(screen[0]);i++)
+  if(actual[i]!=expected[i])changed++;
+ if(changed)fprintf(stderr,"%s: %u framebuffer pixels differ\n",stage,changed);
+ assert(changed==0);
+}
+
+/* Literal 11x11 silhouette from the original cursor. Dots are transparent,
+ * hashes are the border, and plus signs are the white or lemon cross. */
+static void cursor_fixture_overlay(uint16_t *frame,int cx,int cy,int pressed){
+ static const char shape[11][12]={
+  ".....#.....",
+  ".....#.....",
+  ".....+.....",
+  ".#...+...#.",
+  ".#...+...#.",
+  "##+++++++##",
+  ".#...+...#.",
+  ".#...+...#.",
+  ".....+.....",
+  ".....#.....",
+  ".....#....."
+ };
+ const uint16_t inner=pressed?TEST_RGB(31,28,13):TEST_RGB(31,31,31);
+ int x,y;
+ for(y=0;y<11;y++)for(x=0;x<11;x++){
+  int64_t px=(int64_t)cx+x-5,py=(int64_t)cy+y-5;
+  if(px>=0&&px<256&&py>=0&&py<192&&shape[y][x]!='.')
+   frame[py*256+px]=shape[y][x]=='#'?TEST_RGB(5,3,8):inner;
+ }
+}
+
+static void verify_cursor_footprint(void){
+ static const int centers[][2]={
+  {90,90},{0,0},{255,0},{255,191},{0,191},
+  {-4,70},{259,70},{100,-4},{100,195},{-1,-1},{256,192},
+  {-8,70},{263,70},{100,-8},{100,199}
+ };
+ static uint16_t background[256*256],expected[256*256];
+ unsigned i;
+ int pressed;
+ for(i=0;i<256u*192u;i++)screen[i]=(uint16_t)(0x8000u|((i*17u)&0x7fffu));
+ memcpy(background,screen,sizeof(background));
+ for(i=0;i<sizeof(centers)/sizeof(centers[0]);i++)for(pressed=0;pressed<2;pressed++){
+  int x=centers[i][0],y=centers[i][1];
+  memcpy(expected,background,sizeof(expected));
+  cursor_fixture_overlay(expected,x,y,pressed);
+  ui_virtual_cursor_update(1,x,y,pressed);
+  verify_cursor_frame(screen,expected,"cursor silhouette after a move or press");
+ }
+ ui_virtual_cursor_update(0,100,199,0);
+ verify_cursor_frame(screen,background,"cursor restored clipped background");
+
+ ui_virtual_cursor_update(1,90,90,0);
+ /* A small live patch may touch a transparent corner of the bounding box.
+  * Moving or hiding the cursor must keep the newly painted pixel. */
+ screen[85*256+85]=background[85*256+85]=TEST_RGB(1,2,3);
+ ui_virtual_cursor_update(1,91,90,1);
+ ui_virtual_cursor_update(0,91,90,0);
+ verify_cursor_frame(screen,background,"cursor preserved transparent corner");
+}
+
+static void verify_diag_cursor(const Game *g,const Arcade *a){
+ static const struct {
+  const char *label;
+  int initially_down;
+  TouchDiagFrame after;
+  int start_x,start_y,end_x,end_y;
+ } cases[]={
+  {"VERTS beneath parked cursor",0,{0,120,130,3,1321,426},79,167,79,167},
+  {"POLYS beneath moving cursor",0,{0,120,130,3,1320,1900},191,167,192,168},
+  {"KEY_TOUCH beneath parked cursor",0,{1,120,130,3,1320,426},112,68,112,68},
+  {"X/Y within same canvas coordinate",1,{1,120,131,3,1320,426},110,82,110,82},
+  {"TAPS beneath parked cursor",1,{1,120,130,4,1320,426},70,96,70,96},
+  {"crosshair press beneath parked cursor",0,{1,120,130,3,1320,426},122,139,122,139},
+  {"crosshair release beneath parked cursor",1,{0,120,130,3,1320,426},122,139,122,139},
+  {"crosshair move beneath old cursor",1,{1,220,170,3,1320,426},122,139,122,139},
+  {"crosshair move beneath new cursor",1,{1,220,170,3,1320,426},198,145,198,145},
+  {"crosshair and cursor move together",1,{1,220,170,3,1320,426},122,139,198,145}
+ };
+ static uint16_t background[256*256],expected[256*256];
+ unsigned i;
+ for(i=0;i<sizeof(cases)/sizeof(cases[0]);i++){
+  TouchDiagFrame before={cases[i].initially_down,120,130,3,1320,426};
+  int x=cases[i].start_x,y=cases[i].start_y;
+  int next_x=cases[i].end_x,next_y=cases[i].end_y;
+  draw_touch_diag(g,a,cases[i].after);
+  memcpy(background,screen,sizeof(background));
+  draw_touch_diag(g,a,before);
+  memcpy(expected,screen,sizeof(expected));
+  cursor_fixture_overlay(expected,x,y,1);
+  ui_virtual_cursor_update(1,x,y,1);
+  update_touch_diag(before);
+  verify_cursor_frame(screen,expected,"unchanged diagnostics leave cursor visible");
+  update_touch_diag(cases[i].after);
+  ui_virtual_cursor_update(1,next_x,next_y,1);
+  memcpy(expected,background,sizeof(expected));
+  cursor_fixture_overlay(expected,next_x,next_y,1);
+  verify_cursor_frame(screen,expected,cases[i].label);
+  ui_virtual_cursor_update(0,next_x,next_y,0);
+  verify_cursor_frame(screen,background,cases[i].label);
+ }
+}
+
+static void verify_staged_diag_cursor(const Game *g,const Arcade *a){
+ static uint16_t backdrop[256*256],expected[256*256],staging[256*256];
+ const TouchDiagFrame old_frame={0,120,130,3,900,300};
+ const TouchDiagFrame staged={1,220,170,4,1320,426};
+ const TouchDiagFrame updated={1,220,170,4,1321,426};
+ int x=79,y=167;
+ draw_touch_diag(g,a,updated);
+ memcpy(backdrop,screen,sizeof(backdrop));
+ draw_touch_diag(g,a,staged);
+ memcpy(expected,screen,sizeof(expected));
+ cursor_fixture_overlay(expected,x,y,1);
+
+ draw_touch_diag(g,a,old_frame);
+ ui_virtual_cursor_update(1,x,y,0);
+ memcpy(staging,screen,sizeof(staging));
+ ui_init(staging);
+ draw_touch_diag(g,a,staged);
+ ui_virtual_cursor_update(1,x,y,1);
+ /* Present the staged frame, then send the next incremental update to
+  * the visible bitmap just as the renderer does after its VBlank copy. */
+ memcpy(screen,staging,256u*192u*sizeof(screen[0]));
+ ui_init(screen);
+ verify_cursor_frame(screen,expected,"cursor copied from staging");
+ update_touch_diag(staged);
+ verify_cursor_frame(screen,expected,"unchanged diagnostics after rebind");
+ update_touch_diag(updated);
+ ui_virtual_cursor_update(1,x,y,1);
+ verify_cursor_frame(staging,expected,"live updates preserved staging");
+ memcpy(expected,backdrop,sizeof(expected));
+ cursor_fixture_overlay(expected,x,y,1);
+ verify_cursor_frame(screen,expected,"cursor redrawn on visible bitmap");
+ ui_virtual_cursor_update(0,x,y,0);
+ verify_cursor_frame(screen,backdrop,"cursor restored visible bitmap after rebind");
+}
+
 int main(void){
  Game g;Arcade a={0};unsigned i,changed=0;
  game_init(&g);ui_init(screen);
@@ -1314,6 +1472,9 @@ int main(void){
   ui_virtual_cursor_update(1,42,112,0);
   ui_virtual_cursor_update(0,42,112,0);
  }
+ verify_cursor_footprint();
+ verify_diag_cursor(&g,&a);
+ verify_staged_diag_cursor(&g,&a);
  /* Full visual coverage is a correctness requirement after removing the
   * unconditional 49,152-pixel VRAM clear in the DS renderer. */
  {

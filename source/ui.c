@@ -37,38 +37,56 @@
 #define PAPER_SHADE RGB(28,26,24)
 static uint16_t screen_accent=TEAL;
 static volatile uint16_t *pixels;
-/* 11x11 cursor backup: 242 bytes. Restores exactly the underlying UI.
- * No additional framebuffers or per-frame allocations. */
-#define CURSOR_W 11
-static uint16_t cursor_bg[CURSOR_W*CURSOR_W];
+/* Paint each of the cursor's 29 opaque pixels once. The offsets are
+ * relative to its center, and the inner cross changes ink on press. */
+static const struct {
+ int8_t dx,dy;
+ uint8_t inner;
+} cursor_shape[]={
+ {0,-5,0},{0,-4,0},{0,-3,1},
+ {-4,-2,0},{0,-2,1},{4,-2,0},
+ {-4,-1,0},{0,-1,1},{4,-1,0},
+ {-5,0,0},{-4,0,0},{-3,0,1},{-2,0,1},{-1,0,1},{0,0,1},
+ {1,0,1},{2,0,1},{3,0,1},{4,0,0},{5,0,0},
+ {-4,1,0},{0,1,1},{4,1,0},
+ {-4,2,0},{0,2,1},{4,2,0},
+ {0,3,1},{0,4,0},{0,5,0}
+};
+/* Remember only the visible pixels we painted, so erasure needs neither
+ * a second clipping pass nor writes to transparent areas. */
+static struct {
+ uint16_t offset,color;
+} cursor_bg[sizeof(cursor_shape)/sizeof(cursor_shape[0])];
+static unsigned cursor_bg_count;
 static int cursor_visible,cursor_x,cursor_y,cursor_pressed;
 static void cursor_erase(void){
- int x,y;
+ unsigned i;
  if(!cursor_visible||!pixels)return;
- for(y=0;y<CURSOR_W;y++)for(x=0;x<CURSOR_W;x++){
-  int px=cursor_x+x-5,py=cursor_y+y-5;
-  if(px>=0&&px<256&&py>=0&&py<192)
-   pixels[py*256+px]=cursor_bg[y*CURSOR_W+x];
- }
+ for(i=0;i<cursor_bg_count;i++)
+  pixels[cursor_bg[i].offset]=cursor_bg[i].color;
  cursor_visible=0;
 }
 void ui_virtual_cursor_update(int enabled,int cx,int cy,int pressed){
- int x,y;
- uint16_t color=pressed?LEMON:WHITE;
+ unsigned i;
+ uint16_t inner=pressed?LEMON:WHITE;
  if(!pixels)return;
  if(!enabled){cursor_erase();return;}
  if(cursor_visible&&cx==cursor_x&&cy==cursor_y&&pressed==cursor_pressed)
   return;
  cursor_erase();
  cursor_x=cx;cursor_y=cy;cursor_pressed=pressed;
- for(y=0;y<CURSOR_W;y++)for(x=0;x<CURSOR_W;x++){
-  int px=cx+x-5,py=cy+y-5,k=y*CURSOR_W+x;
-  if(px<0||px>=256||py<0||py>=192){cursor_bg[k]=0;continue;}
-  cursor_bg[k]=pixels[py*256+px];
-  if(x==5||y==5||((x==1||x==9)&&(y>=3&&y<=7)))
-   pixels[py*256+px]=RGB(5,3,8);
-  if((x==5&&y>=2&&y<=8)||(y==5&&x>=2&&x<=8))
-   pixels[py*256+px]=color;
+ cursor_bg_count=0;
+ for(i=0;i<sizeof(cursor_shape)/sizeof(cursor_shape[0]);i++){
+  /* Unsigned addition keeps clipping defined at the extremes of int. */
+  unsigned px=(unsigned)cx+cursor_shape[i].dx;
+  unsigned py=(unsigned)cy+cursor_shape[i].dy;
+  if(px<W&&py<H){
+   uint16_t offset=(uint16_t)(py*W+px);
+   cursor_bg[cursor_bg_count].offset=offset;
+   cursor_bg[cursor_bg_count].color=pixels[offset];
+   cursor_bg_count++;
+   pixels[offset]=cursor_shape[i].inner?inner:RGB(5,3,8);
+  }
  }
  cursor_visible=1;
 }
@@ -2397,22 +2415,37 @@ static void touch_diagnostic(void){
 }
 void ui_touch_diag_update(unsigned vertices,unsigned polygons){
  char tmp[36];
- int x,y;
+ int x=-1,y=-1,cross_changed;
+ int raw_changed=diag_last_raw!=test_touch_down;
+ int coords_changed=diag_last_x!=test_touch_x||diag_last_y!=test_touch_y;
+ int count_changed=diag_last_count!=test_touch_count;
+ int vertices_changed=diag_last_vertices!=vertices;
+ int polygons_changed=diag_last_polygons!=polygons;
  if(!pixels)return;
- if(diag_last_raw!=test_touch_down){
+ if(test_touch_down&&test_touch_x>=0&&test_touch_x<W&&
+    test_touch_y>=0&&test_touch_y<H){
+  x=31+(test_touch_x*194)/255;
+  y=119+(test_touch_y*30)/191;
+ }
+ cross_changed=x!=diag_cross_x||y!=diag_cross_y;
+ if(!(raw_changed||coords_changed||count_changed||vertices_changed||
+      polygons_changed||cross_changed))return;
+ /* The final cursor pass will save the newly painted diagnostics. */
+ cursor_erase();
+ if(raw_changed){
   solid(104,63,132,12,WHITE);
   fit(108,65,test_touch_down?"DOWN - INPUT SEEN":"UP / NO SIGNAL",
       test_touch_down?GREEN:DEEP_PINK,21);
   diag_last_raw=test_touch_down;
  }
- if(diag_last_x!=test_touch_x||diag_last_y!=test_touch_y){
+ if(coords_changed){
   solid(63,78,169,12,WHITE);
   snprintf(tmp,sizeof(tmp),"%03d / %03d",test_touch_x,test_touch_y);
   fit(68,79,tmp,INK,26);
   diag_last_x=test_touch_x;
   diag_last_y=test_touch_y;
  }
- if(diag_last_count!=test_touch_count){
+ if(count_changed){
   solid(63,92,169,12,WHITE);
   snprintf(tmp,sizeof(tmp),"%lu",test_touch_count);
   fit(68,93,tmp,INK,24);
@@ -2421,37 +2454,28 @@ void ui_touch_diag_update(unsigned vertices,unsigned polygons){
  /* Update only these two small status regions when geometry totals
   * actually change. Values beyond the portable submission budget are
   * visibly red instead of silently declaring the scene healthy. */
- if(diag_last_vertices!=vertices){
+ if(vertices_changed){
   solid(59,163,65,11,WHITE);
   snprintf(tmp,sizeof(tmp),"%u",vertices);
   fit(62,164,tmp,vertices>5000u?ROSE:TEAL,8);
   diag_last_vertices=vertices;
  }
- if(diag_last_polygons!=polygons){
+ if(polygons_changed){
   solid(173,163,65,11,WHITE);
   snprintf(tmp,sizeof(tmp),"%u",polygons);
   fit(176,164,tmp,polygons>1850u?ROSE:TEAL,8);
   diag_last_polygons=polygons;
  }
- /* Only erase/draw a 13x13 patch within the little touch canvas. */
- if(!test_touch_down||test_touch_x<0||test_touch_y<0||
-    test_touch_x>255||test_touch_y>191){
-  /* Release must remove the previous crosshair exactly once. Otherwise
-   * the touch-test canvas appears to show a stylus still being held. */
-  if(diag_cross_x>=0){
+ /* A release erases the previous crosshair without painting a new one. */
+ if(cross_changed){
+  if(diag_cross_x>=0)
    solid(diag_cross_x-7,diag_cross_y-7,15,15,BLUSH);
-   diag_cross_x=-1;diag_cross_y=-1;
+  if(x>=0){
+   solid(x-1,y-6,3,13,DEEP_PINK);
+   solid(x-6,y-1,13,3,DEEP_PINK);
   }
-  return;
+  diag_cross_x=x;diag_cross_y=y;
  }
- x=31+(test_touch_x*194)/255;
- y=119+(test_touch_y*30)/191;
- if(x==diag_cross_x&&y==diag_cross_y)return;
- if(diag_cross_x>=0)
-  solid(diag_cross_x-7,diag_cross_y-7,15,15,BLUSH);
- solid(x-1,y-6,3,13,DEEP_PINK);
- solid(x-6,y-1,13,3,DEEP_PINK);
- diag_cross_x=x;diag_cross_y=y;
 }
 /* The top screen provides the character portrait, while the bottom
  * presents one unmistakable action and a comfortable 2x wordmark. */

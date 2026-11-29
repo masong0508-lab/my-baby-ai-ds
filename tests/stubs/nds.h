@@ -40,9 +40,24 @@ void test_gl_matrix_barrier(void);
 #define glRotateXi(n) ((void)(n),test_gl_matrix_barrier())
 #define glRotateY(n) ((void)(n))
 #define glRotateYi(n) ((void)(n),test_gl_matrix_barrier())
-#define glBegin(mode) test_gl_begin(mode)
 #define glEnd() test_gl_end()
-#define glColor(value) test_gl_color(value)
-#define glVertex3f(x,y,z) test_gl_vertex((x),(y),(z))
 #define glFlush(...) test_gl_flush()
+/* Match the libnds function interface so world.c can wrap these for FIFO
+ * recording when compiled as ARM9 by the packed geometry test. */
+static inline void glBegin(int mode){test_gl_begin(mode);}
+static inline void glColor(unsigned value){test_gl_color(value);}
+#if defined(ARM9)
+typedef int16_t v16;
+#define FIFO_COLOR 0x20u
+#define FIFO_VERTEX16 0x23u
+#define FIFO_BEGIN 0x40u
+v16 floattov16(float value);
+void glVertex3v16(v16 x,v16 y,v16 z);
+void glCallList(const uint32_t *words);
+static inline void glVertex3f(float x,float y,float z){
+ glVertex3v16(floattov16(x),floattov16(y),floattov16(z));
+}
+#else
+#define glVertex3f(x,y,z) test_gl_vertex((x),(y),(z))
+#endif
 #endif

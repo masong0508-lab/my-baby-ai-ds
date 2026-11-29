@@ -78,12 +78,15 @@ static void room_fifo_color(unsigned packed){
  room_fifo_command(FIFO_COLOR,1u,packed,0);
  glColor(packed);
 }
-static void room_fifo_vertex(float x,float y,float z){
- v16 fx=floattov16(x),fy=floattov16(y),fz=floattov16(z);
+static void room_fifo_vertex16(v16 fx,v16 fy,v16 fz){
  if(room_fifo_recording)
   room_fifo_command(FIFO_VERTEX16,2u,(uint32_t)(uint16_t)fx|
                     ((uint32_t)(uint16_t)fy<<16),(uint32_t)(uint16_t)fz);
  glVertex3v16(fx,fy,fz);
+}
+static void room_fifo_vertex(float x,float y,float z){
+ v16 fx=floattov16(x),fy=floattov16(y),fz=floattov16(z);
+ room_fifo_vertex16(fx,fy,fz);
 }
 #define glBegin(mode) room_fifo_begin(mode)
 #define glColor(packed) room_fifo_color(packed)
@@ -261,13 +264,24 @@ static void ellipse(float x,float y,float z,float rx,float ry,float rz,
   * once, reuse the two poles, and prepare the six band colors once.
   * Keep the original multiplication grouping and strip winding. */
  const float sx=rx*w[1],sz=rz*w[1];
- float ringx[8],ringz[8],ringy[4];
  unsigned shades[2][3];
+#if defined(ROOM_FIFO_CACHE)
+ /* Convert each ring coordinate and the shared pole center once. */
+ v16 ringx[8],ringz[8],ringy[4];
+ const v16 centerx=floattov16(x),centerz=floattov16(z);
+ for(i=0;i<8;i++){
+  ringx[i]=floattov16(x+sx*cx[i]);
+  ringz[i]=floattov16(z+sz*cz[i]);
+ }
+ for(i=0;i<4;i++)ringy[i]=floattov16(y+ry*h[i]);
+#else
+ float ringx[8],ringz[8],ringy[4];
  for(i=0;i<8;i++){
   ringx[i]=x+sx*cx[i];
   ringz[i]=z+sz*cz[i];
  }
  for(i=0;i<4;i++)ringy[i]=y+ry*h[i];
+#endif
  shades[0][0]=packed_color(red,green,blue,1);
  shades[0][1]=packed_color(red,green,blue,-4);
  shades[0][2]=packed_color(red,green,blue,-1);
@@ -281,8 +295,13 @@ static void ellipse(float x,float y,float z,float rx,float ry,float rz,
   for(i=0;i<=8;i++){
    j=i&7;
    submit_color(palette[j<3?0:j<5?1:2]);
+#if defined(ROOM_FIFO_CACHE)
+   room_fifo_vertex16(a==0?centerx:ringx[j],ringy[a],a==0?centerz:ringz[j]);
+   room_fifo_vertex16(a==2?centerx:ringx[j],ringy[a+1],a==2?centerz:ringz[j]);
+#else
    glVertex3f(a==0?x:ringx[j],ringy[a],a==0?z:ringz[j]);
    glVertex3f(a==2?x:ringx[j],ringy[a+1],a==2?z:ringz[j]);
+#endif
   }
   glEnd();
  }
