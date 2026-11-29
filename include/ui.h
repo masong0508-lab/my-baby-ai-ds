@@ -15,6 +15,8 @@ void ui_arcade_feedback(ArcadeFeedbackEvent event);
 void ui_arcade_feedback_mode(ArcadeFeedbackEvent event,int practice);
 /* Small changing time track; does not repaint the game art. */
 void ui_arcade_clock(const Arcade *a);
+/* Zero means art refresh only when state or feedback changes. */
+unsigned ui_arcade_redraw_period(const Arcade *a);
 /* Diaper Dash: redraw only changed wipe/drag/time pixels. Caller paints a
  * full view on entry, stage/score changes, or feedback/warning transitions. */
 void ui_diaper_live(const Arcade *a,int normal_footer);
