@@ -299,19 +299,40 @@ def test_nap(player):
         assert color_at(image, 160, 155) == "mint"
         windows.append(state["marker_x"])
         player.capture(f"nap_green_window_{calm + 1}", image, **state)
-        if calm % 2:
+        if calm == 0:
+            # Read the first hit while the stylus is down to leave time
+            # for A in the same green window. The last unsuccessful poll
+            # advances one cycle, so even a timeout holds for only eight.
+            player.emu.input.touch_set_pos(128, 155)
+            try:
+                image = player.wait("first stylus hit", lambda im:
+                    status(im, 6)["round"] == 1, limit=7, stride=1)
+            finally:
+                player.emu.input.touch_release()
+            state = status(image, 6)
+            assert state["mistakes"] == 1, state
+            assert state["cue"] == "SWEET DREAMS!", state
+            assert state["marker_x"] < 150, state
+            first_hit_x = state["marker_x"]
+            player.capture("nap_first_hit_in_green_window", image, **state)
+
+            confirm = keymask(Keys.KEY_A)
+            player.emu.input.keypad_add_key(confirm)
+            try:
+                player.step(8)
+            finally:
+                player.emu.input.keypad_rm_key(confirm)
+            image, state = player.observe("same timing window after duplicate A", lambda s:
+                s["marker_x"] > first_hit_x, limit=8)
+            assert (state["round"], state["mistakes"], state["cue"]) == (
+                1, 1, "SWEET DREAMS!"), state
+            player.capture("nap_one_success_per_window", image, **state)
+        elif calm % 2:
             player.key(Keys.KEY_A)
         else:
             player.tap(128, 155)
-        if calm < 3:
-            image = player.expect_progress(calm + 1, 1)
-            if calm == 0:
-                state = status(image, 6)
-                assert state["cue"] == "SWEET DREAMS!", state
-                assert state["marker_x"] < 150, state
-                player.key(Keys.KEY_A)
-                player.capture("nap_one_success_per_window",
-                               player.expect_progress(1, 1))
+        if 0 < calm < 3:
+            player.expect_progress(calm + 1, 1)
     player.await_menu()
     player.win("nap_timing_recovery_win")
     return {"early_tap_mistake": True, "one_success_per_window": True,
