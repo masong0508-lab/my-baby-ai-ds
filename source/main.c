@@ -64,6 +64,7 @@ static void ui_stage_present(void){
  ui_pending=0;
 }
 static int options_selected,idle_motion=1;
+static unsigned options_preview; /* Next care gesture, never saved. */
 static NurseryPeek peek;
 static ArcadeFeedback arcade_feedback;
 static uint8_t save_write_failed;
@@ -525,19 +526,6 @@ static void begin_arcade_run(int practice){
  if(arc.active)arcade_beat_note();
 }
 static void begin_game(void){begin_arcade_run(0);}
-/* Scene-specific bitmap refresh. Interactive screens retain fluid redraws;
-  * still screens repaint only when state changes or the clock ticks, avoiding
-  * needless 256x192 VRAM uploads beside the continuously rendered 3D nursery. */
-static unsigned arcade_redraw_period(const Arcade *a){
- switch(a->id){
- case 0:case 3:case 6:case 7:case 8:case 9:case 11:return 3u;
- case 1:return 60u; /* Diaper Dash uses its own incremental update. */
- case 4:return 4u;
- case 2:return a->touch_active?4u:60u;
- case 5:case 10:case 12:case 13:case 14:case 15:return 60u;
- default:return 4u;
- }
-}
 static void leave_game(void){
  (void)game_arcade_session_record(&arcade_session,&arc);
  if(arc.practice){
@@ -1166,9 +1154,11 @@ int main(void){
    if((down&(KEY_B|KEY_START))||picked==4){view=10;dirty=1;}
    else if((down&KEY_X)||picked==5){
     WorldBabyPose from=world_baby_pose(&baby,frame,pose,pose_age,pose?&care_motion:0);
-    pose=PLAY+1;pose_age=0;
+    /* Preview only: no care effects, reward, RNG or save changes. */
+    pose=(int)(options_preview+1u);pose_age=0;
+    options_preview=(options_preview+1u)&3u;
     world_baby_motion_start(&care_motion,from,&baby,frame,pose);
-    dirty=1; /* Preview only: no need, currency or dialogue changes. */
+    dirty=1;
    }else if(down&KEY_UP){options_selected=(options_selected+3)&3;dirty=1;}
    else if(down&KEY_DOWN){options_selected=(options_selected+1)&3;dirty=1;}
    else if((down&KEY_A)||(picked>=0&&picked<4)){
@@ -1344,9 +1334,11 @@ int main(void){
                        pose?&care_motion:0);
    else world_draw_care_from(&baby,frame,pose,pose_age,pose?&care_motion:0);
   }
-  /* Keep bitmap VRAM writes off the hot path unless UI state changed. */
+  /* Static cabinets need only the incremental clock bar unless state
+   * changes. No periodic full bitmap or DMA transfer for static art. */
+  unsigned redraw_period=view==2?ui_arcade_redraw_period(&arc):0u;
   if(dirty||previous!=view||
-     (view==2&&arc.id!=1&&frame%arcade_redraw_period(&arc)==0u)){
+     (redraw_period&&frame%redraw_period==0u)){
    repaint=1;
    ui_stage_begin();
    /* The actual per-frame draw must receive the Room prop selection and
@@ -1376,7 +1368,8 @@ int main(void){
                     (room_lamp?16:0)|(sfx_is_enabled()?0:32)):
            view==11?talk_selected:
            view==16?((sfx_is_enabled()?1:0)|(perf_show?2:0)|
-                    (baby.safe_visuals?4:0)|(idle_motion?8:0)|(options_selected<<4)):
+                    (baby.safe_visuals?4:0)|(idle_motion?8:0)|(options_selected<<4)|
+                    ((int)options_preview<<6)):
            selected,last_ending,reset_step,storage_ok,message);
    if(view==1)ui_arcade_record_draw(game_arcade_session_best(&arcade_session,(unsigned)selected,ARCADE_NORMAL));
    {

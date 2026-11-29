@@ -1229,7 +1229,35 @@ def test_actual_game(path: Path, output: Path) -> dict:
         return (read_text(screen, 214, 192+10, max_chars=5, ink="ink"),
                 read_text(screen, 71, 192+34, max_chars=20, ink="purple"))
 
+    # Native options and preview: visit through the existing Room card.
     press(Keys.KEY_B)
+    care_before = current_header("CARE")
+    money = read_text(care_before, 214, 192+10, max_chars=5, ink="ink")
+    stylus_tap(emu, 217, 40)
+    current_header("ROOM")
+    stylus_tap(emu, 96, 12)
+    current_header("OPTIONS")
+    measure_fps("options", "OPTIONS")
+    for expected in ("NEXT: CHAT", "NEXT: PLAY", "NEXT: NAP", "NEXT: FEED"):
+        press(Keys.KEY_X)
+        options = current_header("OPTIONS")
+        assert read_text(options, 12, 192+166, max_chars=12, ink="ink") == expected
+        assert read_text(options, 214, 192+10, max_chars=5, ink="ink") == money
+    options = current_header("OPTIONS")
+    initial_motion = read_text(options, 193, 192+140, max_chars=6, ink="ink")
+    assert initial_motion in ("FULL", "LESS")
+    stylus_tap(emu, 214, 140)
+    options = current_header("OPTIONS")
+    assert read_text(options, 193, 192+140, max_chars=6, ink="ink") == (
+        "LESS" if initial_motion == "FULL" else "FULL")
+    stylus_tap(emu, 214, 140)
+    options = current_header("OPTIONS")
+    assert read_text(options, 193, 192+140, max_chars=6, ink="ink") == initial_motion
+    picture(emu, output, "options_preview_and_motion")
+    press(Keys.KEY_B)
+    current_header("ROOM")
+    press(Keys.KEY_B)
+    current_header("CARE")
     press(Keys.KEY_START)
     baseline_menu = current_header("ARCADE")
     before_practice = arcade_balance(baseline_menu)

@@ -787,6 +787,15 @@ int main(void){
  verify_text(193,80,"OFF",3,TEST_RGB(8,7,12),1);
  verify_text(193,110,"OFF",3,TEST_RGB(8,7,12),1);
  verify_text(193,140,"FULL",4,TEST_RGB(8,7,12),1);
+ {
+  static const char *const previews[]={"NEXT: FEED","NEXT: CHAT","NEXT: PLAY","NEXT: NAP"};
+  for(unsigned n=0;n<4u;n++){
+   ui_draw(&g,&a,16,9|(2<<4)|(int)(n<<6),0,0,1,"OPTIONS");
+   verify_text(12,166,previews[n],12,TEST_RGB(8,7,12),1);
+   verify_text(138,166,"NO CARE COST",12,TEST_RGB(12,24,26),1);
+   verify_coverage();
+  }
+ }
  assert(ui_room_touch(220,54)==7); /* explicit in-room SAVE */
  assert(ui_room_touch(198,49)==7);
  assert(ui_room_touch(243,62)==7);
@@ -925,6 +934,30 @@ int main(void){
  assert(ui_nursery_touch(25,143)==PLAY);
  assert(ui_nursery_touch(25,140)==-1);
  assert(ui_nursery_touch(25,175)==-1);
+ /* Static cabinet timer-only updates match full repaint pixel-for-pixel. */
+ {
+  static uint16_t unchanged[256*192];
+  static const unsigned periods[16]={3,0,60,3,4,0,3,3,3,3,0,3,0,60,0,0};
+  Game live=g,sandbox;
+  Arcade trial;
+  for(unsigned id=0;id<MBAI_GAMES;id++){
+   assert(game_arcade_practice_start(&live,&sandbox,&trial,(int)id));
+   assert(ui_arcade_redraw_period(&trial)==periods[id]);
+   if(id==2u){
+    trial.touch_active=1;
+    assert(ui_arcade_redraw_period(&trial)==4u);
+    trial.touch_active=0;
+   }
+   if(periods[id]||id==1u)continue;
+   ui_draw(&live,&trial,2,(int)id,0,0,1,"PRACTICE");
+   trial.timer=trial.timer_limit/2u;
+   ui_arcade_clock(&trial);
+   memcpy(unchanged,screen,sizeof(unchanged));
+   ui_draw(&live,&trial,2,(int)id,0,0,1,"PRACTICE");
+   assert(!memcmp(unchanged,screen,sizeof(unchanged)));
+   verify_coverage();
+  }
+ }
  /* Incremental Diaper Dash must match a full native bitmap repaint
   * pixel-for-pixel, including an invalid drag release and clipped edges. */
  {
