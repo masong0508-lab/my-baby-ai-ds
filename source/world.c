@@ -321,22 +321,38 @@ static void soft_head(float x,float y,float z,float rx,float ry,float rz,
  static const float radius[6]={0,.66f,.96f,.96f,.66f,0};
  static const int light[12]={0,1,2,3,4,5,2,-1,-3,-4,-3,-1};
  static const unsigned rings[6]={0,1,2,2,1,0};
+#if defined(ROOM_FIFO_CACHE)
+ v16 xs[3][12],zs[3][12],ys[6];
+ const v16 centerx=floattov16(x),centerz=floattov16(z);
+#else
  float xs[3][12],zs[3][12],ys[6];
+ const float centerx=x,centerz=z;
+#endif
  unsigned shades[15];
  int a,i,j;
  /* Only two nonzero radii exist across the six rings. Reuse the
-  * coordinates at each adjacent strip and mirrored latitude. */
+  * coordinates at each adjacent strip and mirrored latitude. Native
+  * draws also reuse their original fixed-point conversions. */
  for(i=0;i<12;i++){
-  xs[0][i]=x;zs[0][i]=z;
+  xs[0][i]=centerx;zs[0][i]=centerz;
  }
  for(a=1;a<=2;a++){
   const float sx=rx*radius[a],sz=rz*radius[a];
   for(i=0;i<12;i++){
+#if defined(ROOM_FIFO_CACHE)
+   xs[a][i]=floattov16(x+sx*ring_x[i]);
+   zs[a][i]=floattov16(z+sz*ring_z[i]);
+#else
    xs[a][i]=x+sx*ring_x[i];
    zs[a][i]=z+sz*ring_z[i];
+#endif
   }
  }
+#if defined(ROOM_FIFO_CACHE)
+ for(i=0;i<6;i++)ys[i]=floattov16(y+ry*v[i]);
+#else
  for(i=0;i<6;i++)ys[i]=y+ry*v[i];
+#endif
  for(i=0;i<15;i++)shades[i]=packed_color(red,green,blue,i-7);
  for(a=0;a<5;a++){
   const unsigned lo=rings[a],hi=rings[a+1];
@@ -346,9 +362,17 @@ static void soft_head(float x,float y,float z,float rx,float ry,float rz,
   for(i=0;i<=12;i++){
    j=i==12?0:i;
    submit_color(low_shades[light[j]]);
+#if defined(ROOM_FIFO_CACHE)
+   room_fifo_vertex16(xs[lo][j],ys[a],zs[lo][j]);
+#else
    glVertex3f(xs[lo][j],ys[a],zs[lo][j]);
+#endif
    submit_color(high_shades[light[j]]);
+#if defined(ROOM_FIFO_CACHE)
+   room_fifo_vertex16(xs[hi][j],ys[a+1],zs[hi][j]);
+#else
    glVertex3f(xs[hi][j],ys[a+1],zs[hi][j]);
+#endif
   }
   glEnd();
  }
@@ -449,13 +473,34 @@ static void soft_mark(float x,float y,float z,float sx,float sy,
 static void face_oval(float x,float y,float z,float rx,float ry,
                       int r,int g,int b,int edge_shift){
  int i,j;
+ const unsigned center_color=packed_color(r,g,b,0);
+ const unsigned edge_color=packed_color(r,g,b,edge_shift);
+#if defined(ROOM_FIFO_CACHE)
+ /* Each triangle shares the center/depth and adjacent rim coordinates.
+  * Keep the original expressions, then convert each coordinate once. */
+ const v16 centerx=floattov16(x),centery=floattov16(y),centerz=floattov16(z);
+ const v16 edgez=floattov16(z-.008f);
+ v16 rimx[8],rimy[8];
+ for(i=0;i<8;i++){
+  rimx[i]=floattov16(x+rx*cx[i]);
+  rimy[i]=floattov16(y+ry*cz[i]);
+ }
+#endif
  glBegin(GL_TRIANGLES);
  for(i=0;i<8;i++){
   j=(i+1)&7;
-  color(r,g,b,0);glVertex3f(x,y,z);
-  color(r,g,b,edge_shift);
+  submit_color(center_color);
+#if defined(ROOM_FIFO_CACHE)
+  room_fifo_vertex16(centerx,centery,centerz);
+  submit_color(edge_color);
+  room_fifo_vertex16(rimx[i],rimy[i],edgez);
+  room_fifo_vertex16(rimx[j],rimy[j],edgez);
+#else
+  glVertex3f(x,y,z);
+  submit_color(edge_color);
   glVertex3f(x+rx*cx[i],y+ry*cz[i],z-.008f);
   glVertex3f(x+rx*cx[j],y+ry*cz[j],z-.008f);
+#endif
  }
  glEnd();
  frame_vertices+=24;frame_polygons+=8;

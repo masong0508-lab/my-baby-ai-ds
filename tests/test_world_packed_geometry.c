@@ -1,7 +1,17 @@
 #include <assert.h>
 #include <stdio.h>
 
-/* Exercise the private ellipsoid emitter and its actual ARM9 recorder. */
+/* Count palette work at the native boundary without production hooks. */
+#include <nds.h>
+static unsigned palette_calculations;
+static unsigned test_rgb15(unsigned red,unsigned green,unsigned blue){
+ palette_calculations++;
+ return red|(green<<5)|(blue<<10);
+}
+#undef RGB15
+#define RGB15(r,g,b) test_rgb15((r),(g),(b))
+
+/* Exercise the private mesh emitters and their actual ARM9 recorder. */
 #include "../source/world.c"
 
 enum { STRIP_COUNT=3, VERTICES_PER_STRIP=18, ELLIPSE_VERTICES=54 };
@@ -12,11 +22,18 @@ typedef struct {
 } Ellipsoid;
 
 typedef struct {
+ float x,y,z,rx,ry;
+ int red,green,blue,edge_shift,ambient;
+} Oval;
+
+typedef struct {
  v16 x,y,z;
  unsigned color;
 } Vertex;
 
-static Vertex expected[ELLIPSE_VERTICES];
+static Vertex expected[130];
+static unsigned expected_count,expected_batches,expected_batch_vertices;
+static int expected_mode;
 static unsigned vertices,begins,ends,conversions,current_color,color_writes;
 
 v16 floattov16(float value){
@@ -25,8 +42,8 @@ v16 floattov16(float value){
 }
 
 void test_gl_begin(int mode){
- assert(mode==GL_QUAD_STRIP&&begins==ends&&begins<STRIP_COUNT);
- assert(vertices==begins*VERTICES_PER_STRIP);
+ assert(mode==expected_mode&&begins==ends&&begins<expected_batches);
+ assert(vertices==begins*expected_batch_vertices);
  begins++;
 }
 
@@ -37,14 +54,14 @@ void test_gl_color(unsigned color){
 }
 
 void glVertex3v16(v16 x,v16 y,v16 z){
- assert(vertices<ELLIPSE_VERTICES&&begins==ends+1u);
+ assert(vertices<expected_count&&begins==ends+1u);
  const Vertex *vertex=&expected[vertices++];
  assert(x==vertex->x&&y==vertex->y&&z==vertex->z);
  assert(current_color==vertex->color);
 }
 
 void test_gl_end(void){
- assert(begins==ends+1u&&vertices==begins*VERTICES_PER_STRIP);
+ assert(begins==ends+1u&&vertices==begins*expected_batch_vertices);
  ends++;
 }
 
@@ -85,8 +102,8 @@ static Vertex reference_vertex(const Ellipsoid *mesh,unsigned index){
 
 /* Decode four commands per word, checking both packed payload words and
  * the color register inherited by each vertex. BEGIN delimits each strip. */
-static void check_fifo(const uint32_t *words,unsigned size){
- unsigned cursor=1,index=0,strips=0,color=~0u,writes=0;
+static void check_fifo(const uint32_t *words,unsigned size,unsigned initial_color){
+ unsigned cursor=1,index=0,strips=0,color=initial_color,writes=0;
  while(cursor<size){
   uint32_t commands=words[cursor++];
   for(unsigned slot=0;slot<4;slot++,commands>>=8){
@@ -95,8 +112,8 @@ static void check_fifo(const uint32_t *words,unsigned size){
     assert(cursor==size&&commands==0u);
     break;
    case FIFO_BEGIN:
-    assert(strips<STRIP_COUNT&&index==strips*VERTICES_PER_STRIP);
-    assert(cursor<size&&words[cursor++]==GL_QUAD_STRIP);
+    assert(strips<expected_batches&&index==strips*expected_batch_vertices);
+    assert(cursor<size&&words[cursor++]==(unsigned)expected_mode);
     strips++;
     break;
    case FIFO_COLOR:
@@ -105,7 +122,7 @@ static void check_fifo(const uint32_t *words,unsigned size){
     writes++;
     break;
    case FIFO_VERTEX16: {
-    assert(index<strips*VERTICES_PER_STRIP&&cursor+1u<size);
+    assert(index<strips*expected_batch_vertices&&cursor+1u<size);
     const Vertex *vertex=&expected[index++];
     uint32_t xy=(uint32_t)(uint16_t)vertex->x|
                 ((uint32_t)(uint16_t)vertex->y<<16);
@@ -119,42 +136,126 @@ static void check_fifo(const uint32_t *words,unsigned size){
    }
   }
  }
- assert(strips==STRIP_COUNT&&index==ELLIPSE_VERTICES&&writes==color_writes);
+ assert(strips==expected_batches&&index==expected_count&&writes==color_writes);
+ assert(color==last_vertex_color);
 }
 
-static int check_ellipse(const Ellipsoid *mesh,unsigned fixture,int record){
- for(unsigned i=0;i<ELLIPSE_VERTICES;i++)expected[i]=reference_vertex(mesh,i);
+static void begin_check(int mode,unsigned batches,unsigned batch_vertices,
+                        int ambient,int record,unsigned initial_color){
+ expected_mode=mode;
+ expected_batches=batches;
+ expected_batch_vertices=batch_vertices;
+ expected_count=batches*batch_vertices;
  conversions=vertices=begins=ends=color_writes=0;
- /* The unrecorded draw starts with a preceding mesh's matching color. */
- const unsigned initial_color=record?~0u:expected[0].color;
+ palette_calculations=0;
  current_color=last_vertex_color=initial_color;
  frame_vertices=frame_polygons=0;
- nursery_ambient=mesh->ambient;
+ nursery_ambient=ambient;
  room_fifo_used=1u;
  room_fifo_slot=0u;
  room_fifo_overflow=0;
  room_fifo_recording=record;
+}
 
- ellipse(mesh->x,mesh->y,mesh->z,mesh->rx,mesh->ry,mesh->rz,
-         mesh->red,mesh->green,mesh->blue);
-
- assert(vertices==ELLIPSE_VERTICES&&begins==STRIP_COUNT&&ends==STRIP_COUNT);
- assert(frame_vertices==ELLIPSE_VERTICES&&frame_polygons==24u);
+static void finish_check(unsigned polygons,int record,unsigned initial_color){
+ assert(vertices==expected_count&&begins==expected_batches&&ends==expected_batches);
+ assert(frame_vertices==expected_count&&frame_polygons==polygons);
  assert(last_vertex_color==current_color);
  unsigned expected_writes=0,color=initial_color;
- for(unsigned i=0;i<ELLIPSE_VERTICES;i++){
+ for(unsigned i=0;i<expected_count;i++){
   if(expected[i].color!=color)expected_writes++;
   color=expected[i].color;
  }
  assert(color_writes==expected_writes);
  assert(!room_fifo_overflow);
- if(record)check_fifo(room_fifo,room_fifo_used);
+ if(record)check_fifo(room_fifo,room_fifo_used,initial_color);
  else assert(room_fifo_used==1u);
+}
+
+static int check_ellipse(const Ellipsoid *mesh,unsigned fixture,int record){
+ for(unsigned i=0;i<ELLIPSE_VERTICES;i++)expected[i]=reference_vertex(mesh,i);
+ /* Keep the original matching-color and unknown-color coverage. */
+ const unsigned initial_color=record?~0u:expected[0].color;
+ begin_check(GL_QUAD_STRIP,STRIP_COUNT,VERTICES_PER_STRIP,
+             mesh->ambient,record,initial_color);
+ ellipse(mesh->x,mesh->y,mesh->z,mesh->rx,mesh->ry,mesh->rz,
+         mesh->red,mesh->green,mesh->blue);
+ finish_check(24u,record,initial_color);
 
  if(conversions!=22u){
   fprintf(stderr,"Ellipsoid %u (%s): geometry and colors match, "
           "expected 22 conversions, got %u\n",fixture,
           record?"recorded FIFO":"immediate",conversions);
+  return 0;
+ }
+ return 1;
+}
+
+/* Original triangle equations, independent of cached coordinates/palette. */
+static Vertex reference_oval(const Oval *mesh,unsigned index){
+ static const float cosine[]={1,.7071f,0,-.7071f,-1,-.7071f,0,.7071f};
+ static const float sine[]={0,.7071f,1,.7071f,0,-.7071f,-1,-.7071f};
+ unsigned part=index%3u,sector=(index/3u+(part==2u))%8u;
+ float x=part?mesh->x+mesh->rx*cosine[sector]:mesh->x;
+ float y=part?mesh->y+mesh->ry*sine[sector]:mesh->y;
+ float z=part?mesh->z-.008f:mesh->z;
+ int shift=mesh->ambient+(part?mesh->edge_shift:0);
+ return (Vertex){
+  (v16)(4096.0f*x),(v16)(4096.0f*y),(v16)(4096.0f*z),
+  expected_channel(mesh->red,shift)|expected_channel(mesh->green,shift)<<5|
+   expected_channel(mesh->blue,shift)<<10
+ };
+}
+
+static int check_oval(const Oval *mesh,unsigned fixture,int record,int matching){
+ for(unsigned i=0;i<24u;i++)expected[i]=reference_oval(mesh,i);
+ const unsigned initial_color=matching?expected[0].color:~0u;
+ begin_check(GL_TRIANGLES,1u,24u,mesh->ambient,record,initial_color);
+ face_oval(mesh->x,mesh->y,mesh->z,mesh->rx,mesh->ry,
+           mesh->red,mesh->green,mesh->blue,mesh->edge_shift);
+ finish_check(8u,record,initial_color);
+ if(conversions!=20u||palette_calculations!=2u){
+  fprintf(stderr,"Oval %u (%s, %s color): geometry and colors match, "
+          "expected 20 conversions/2 palette calculations, got %u/%u\n",
+          fixture,record?"recorded FIFO":"immediate",
+          matching?"matching":"unknown",conversions,palette_calculations);
+  return 0;
+ }
+ return 1;
+}
+
+/* Original five-band equations, before shared radius/height conversion. */
+static Vertex reference_head(const Ellipsoid *mesh,unsigned index){
+ static const float cosine[]={1,.866f,.5f,0,-.5f,-.866f,-1,-.866f,-.5f,0,.5f,.866f};
+ static const float sine[]={0,.5f,.866f,1,.866f,.5f,0,-.5f,-.866f,-1,-.866f,-.5f};
+ static const float latitude[]={-1,-.72f,-.28f,.28f,.72f,1};
+ static const float width[]={0,.66f,.96f,.96f,.66f,0};
+ static const int lighting[]={0,1,2,3,4,5,2,-1,-3,-4,-3,-1};
+ unsigned band=index/26u,upper=index%2u;
+ unsigned ring=band+upper,sector=(index%26u/2u)%12u;
+ int shift=lighting[sector]+mesh->ambient+
+   (upper?(band>=2u?2:-2):(band>=3u?2:band==0u?-3:0));
+ float x=mesh->x+(mesh->rx*width[ring])*cosine[sector];
+ float y=mesh->y+mesh->ry*latitude[ring];
+ float z=mesh->z+(mesh->rz*width[ring])*sine[sector];
+ return (Vertex){
+  (v16)(4096.0f*x),(v16)(4096.0f*y),(v16)(4096.0f*z),
+  expected_channel(mesh->red,shift)|expected_channel(mesh->green,shift)<<5|
+   expected_channel(mesh->blue,shift)<<10
+ };
+}
+
+static int check_head(const Ellipsoid *mesh,unsigned fixture,int record,int matching){
+ for(unsigned i=0;i<130u;i++)expected[i]=reference_head(mesh,i);
+ const unsigned initial_color=matching?expected[0].color:~0u;
+ begin_check(GL_QUAD_STRIP,5u,26u,mesh->ambient,record,initial_color);
+ soft_head(mesh->x,mesh->y,mesh->z,mesh->rx,mesh->ry,mesh->rz,
+           mesh->red,mesh->green,mesh->blue);
+ finish_check(60u,record,initial_color);
+ if(conversions!=56u){
+  fprintf(stderr,"Rounded mesh %u (%s, %s color): geometry and colors match, "
+          "expected 56 conversions, got %u\n",fixture,
+          record?"recorded FIFO":"immediate",matching?"matching":"unknown",conversions);
   return 0;
  }
  return 1;
@@ -167,13 +268,36 @@ int main(void){
   {-0x1.7e9a8p-7f,-.67291f,-1.48031f,0x1.03f49ap-1f,.1397f,.2731f,3,24,31,-5},
   {0x1.8aee1cp-1f,.4031f,.1765f,0x1.571bd8p-3f,.5859f,.6193f,11,29,1,4},
  };
+ static const Oval ovals[]={
+  /* Pocket, partly closed eye, negative fractional coordinates and a
+   * saturated palette with no color transitions. All retain their depth. */
+  {0,-.39f,.316f,.235f,.225f,30,29,24,-2,0},
+  {-.205f,.5642f,.480f,.106f,.0228515625f,31,30,27,-1,-4},
+  {-.381194f,.177101f,-.249999f,.073311f,.004981f,1,17,31,3,5},
+  {.21517f,-.2837f,-.7169f,.0009f,.0013f,31,31,31,2,7}
+ };
+ static const Ellipsoid heads[]={
+  {0,.54f,.045f,.61f,.615f,.45f,30,22,19,0},
+  /* Regrouping (radius*.66f)*.866f changes this X from 1063 to 1062. */
+  {-0x1.9c0f7p-4f,-.21837f,-.72519f,0x1.42986p-1f,.41273f,.3197f,21,13,5,2},
+  {-.013317f,-.67291f,-1.48031f,.507791f,.1397f,.2731f,3,24,31,-5},
+  {.7719f,.4031f,.1765f,.167533f,.5859f,.6193f,11,29,1,4},
+  {-.25f,.125f,-.0625f,.01f,.02f,.03f,0,0,0,-16}
+ };
  int passed=1;
  for(unsigned i=0;i<sizeof(fixtures)/sizeof(fixtures[0]);i++){
   passed&=check_ellipse(&fixtures[i],i+1u,0);
   passed&=check_ellipse(&fixtures[i],i+1u,1);
  }
+ for(int record=0;record<=1;record++)for(int matching=0;matching<=1;matching++){
+  for(unsigned i=0;i<sizeof(ovals)/sizeof(ovals[0]);i++)
+   passed&=check_oval(&ovals[i],i+1u,record,matching);
+  for(unsigned i=0;i<sizeof(heads)/sizeof(heads[0]);i++)
+   passed&=check_head(&heads[i],i+1u,record,matching);
+ }
  if(!passed)return 1;
- puts("PASS: 54 ellipsoid vertices, strip boundaries and colors match in "
-      "immediate and packed FIFO output (22 conversions per draw)");
+ puts("PASS: exact vertices, boundaries and inherited colors in immediate/FIFO "
+      "output: ellipsoid 54/22, oval 24/20, rounded mesh 130/56 "
+      "(vertices/conversions); two oval palette calculations");
  return 0;
 }
