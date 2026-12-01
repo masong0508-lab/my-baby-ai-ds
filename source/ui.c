@@ -1865,11 +1865,27 @@ static void diaper_wipe_update(unsigned progress){
   }
  }
 }
+/* Save and restore only the opaque 2x sprite footprint. Transparent
+ * corners belong to the live scene, not to the moving overlay. */
+static void diaper_ghost_copy(int restore){
+ unsigned saved=0;
+ for(int j=0;j<11;j++){
+  const char *line=spr_diaper[j];
+  for(int i=0;line[i];i++){
+   if(!art_ink(line[i]))continue;
+   for(int yy=0;yy<2;yy++){
+    volatile uint16_t *p=pixels+(diaper_ghost_y+2*j+yy)*W+diaper_ghost_x+2*i;
+    for(int xx=0;xx<2;xx++){
+     if(restore)p[xx]=diaper_ghost_bg[saved++];
+     else diaper_ghost_bg[saved++]=p[xx];
+    }
+   }
+  }
+ }
+}
 static void diaper_ghost_restore(void){
  if(!diaper_ghost_visible)return;
- for(int y=0;y<DIAPER_GHOST_H;y++)
-  for(int x=0;x<DIAPER_GHOST_W;x++)
-   pixels[(diaper_ghost_y+y)*W+diaper_ghost_x+x]=diaper_ghost_bg[y*DIAPER_GHOST_W+x];
+ diaper_ghost_copy(1);
  diaper_ghost_visible=0;
 }
 static void diaper_ghost_update(const Arcade *a){
@@ -1884,9 +1900,7 @@ static void diaper_ghost_update(const Arcade *a){
  diaper_ghost_restore();
  if(!wanted)return;
  diaper_ghost_x=x;diaper_ghost_y=y;
- for(int j=0;j<DIAPER_GHOST_H;j++)
-  for(int i=0;i<DIAPER_GHOST_W;i++)
-   diaper_ghost_bg[j*DIAPER_GHOST_W+i]=pixels[(y+j)*W+x+i];
+ diaper_ghost_copy(0);
  sprite(x,y,2,spr_diaper,11);
  diaper_ghost_visible=1;
 }

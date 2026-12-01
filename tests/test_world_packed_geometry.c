@@ -31,7 +31,8 @@ typedef struct {
  unsigned color;
 } Vertex;
 
-static Vertex expected[130];
+static Vertex expected[166];
+static unsigned allow_replay,replays;
 static unsigned expected_count,expected_batches,expected_ends[5];
 static int expected_modes[5];
 static unsigned vertices,begins,ends,conversions,current_color,color_writes;
@@ -68,8 +69,30 @@ void test_gl_end(void){
 void test_gl_matrix_barrier(void){assert(0&&"unexpected matrix command");}
 void test_gl_flush(void){assert(0&&"unexpected frame submission");}
 void glCallList(const uint32_t *words){
- (void)words;
- assert(0&&"unexpected display-list replay");
+ assert(allow_replay);
+ replays++;
+ unsigned cursor=1,size=words[0]+1u;
+ assert(size<=512u);
+ while(cursor<size){
+  uint32_t commands=words[cursor++];
+  for(unsigned slot=0;slot<4;slot++,commands>>=8){
+   switch(commands&0xffu){
+   case 0: assert(cursor==size&&commands==0u);break;
+   case FIFO_BEGIN:
+    if(begins>ends)test_gl_end();
+    assert(cursor<size);test_gl_begin((int)words[cursor++]);break;
+   case FIFO_COLOR:
+    assert(cursor<size);test_gl_color(words[cursor++]);break;
+   case FIFO_VERTEX16:{
+    assert(cursor+1u<size);
+    uint32_t xy=words[cursor++],z=words[cursor++];
+    glVertex3v16((v16)(uint16_t)xy,(v16)(uint16_t)(xy>>16),(v16)(uint16_t)z);
+    break;
+   }
+   default:assert(0&&"unexpected display-list command");
+   }
+  }
+ }
 }
 
 static unsigned expected_channel(int channel,int shift){
@@ -407,6 +430,56 @@ static int check_hand_props(const Ellipsoid *m,int record,int matching){
  }
  return passed;
 }
+/* Independent room-tail fixtures: 28 quads then three 18-vertex strips.
+ * Cold capture, warm replay and ambient changes must match exactly. */
+static void check_room_tail_cache(void){
+ static const int ambient_values[]={-6,0,2,0};
+ room_tail_meta.valid=0;
+ allow_replay=1;
+ for(unsigned a=0;a<sizeof(ambient_values)/sizeof(ambient_values[0]);a++){
+  int ambient=ambient_values[a];
+  unsigned index=0;
+  for(unsigned i=0;i<10u;i++){
+   float x=i<6u?-.27f+(int)i*.42f:2.16f+(int)(i-6u)*.26f;
+   float y=i<6u?2.34f+(i&1u)*.08f:1.28f;
+   float z=i<6u?-3.015f:-2.774f;
+   float sx=i<6u?.11f:.09f,sy=i<6u?.11f:.13f;
+   for(unsigned j=0;j<4u;j++)
+    expected[index++]=make_reference(x+((j==1u||j==2u)?sx*.5f:-sx*.5f),
+                     y+(j>=2u?sy*.5f:-sy*.5f),z,27,i<6u?25:26,
+                     i<6u?19:22,ambient);
+  }
+  Ellipsoid props[]={
+   {2.56f,-1.04f,1.54f,.39f,.36f,.40f,25,20,20,ambient},
+   {2.56f,-.70f,1.54f,.30f,.32f,.31f,19,24,26,ambient},
+   {-2.34f,-1.05f,1.68f,.46f,.36f,.39f,24,21,16,ambient},
+   {-2.68f,-1.00f,1.03f,.22f,.22f,.20f,20,26,21,ambient}
+  };
+  for(unsigned i=0;i<3u;i++)for(unsigned j=0;j<24u;j++)
+   expected[index++]=block_reference(&props[i],j);
+  for(unsigned j=0;j<54u;j++)expected[index++]=reference_vertex(&props[3],j);
+  assert(index==166u);
+  for(unsigned warm=0;warm<2u;warm++){
+   begin_check(GL_QUADS,4u,0u,ambient,0,~0u);
+   expected_count=166u;
+   expected_ends[0]=112u;
+   for(unsigned j=1;j<4u;j++){
+    expected_modes[j]=GL_QUAD_STRIP;expected_ends[j]=112u+j*18u;
+   }
+   room_quad_batch=1u;replays=0;
+   room_tail_draw();
+   assert(vertices==166u&&begins==4u&&ends==4u);
+   assert(frame_vertices==166u&&frame_polygons==52u);
+   assert(room_quad_batch==1u&&last_vertex_color==current_color);
+   assert(room_tail_meta.valid&&room_tail_fifo[0]<512u&&!room_fifo_overflow);
+   if(warm)assert(replays==1u&&conversions==0u&&palette_calculations==0u);
+   else assert(replays==0u&&conversions>0u);
+   check_fifo(room_tail_fifo,room_tail_fifo[0]+1u,~0u);
+  }
+ }
+ room_quad_batch=0u;allow_replay=0;
+ puts("PASS: room tail 166 vertices / 52 polygons, cold and warm palette fixtures");
+}
 int main(void){
  static const Ellipsoid fixtures[]={
   /* Diagonal X coordinates touch fixed-point boundaries where a change
@@ -445,6 +518,7 @@ int main(void){
   for(unsigned i=0;i<sizeof(heads)/sizeof(heads[0]);i++)
    passed&=check_hand_props(&heads[i],record,matching);
  }
+ check_room_tail_cache();
  if(!passed)return 1;
  puts("PASS: exact vertices, boundaries and inherited colors in immediate/FIFO "
       "output: ellipsoid 54/22, oval 24/20, rounded mesh 130/56 "

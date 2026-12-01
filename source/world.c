@@ -842,8 +842,66 @@ static void room_static(void){
  block(2.28,1.29,-1.49,.91,.07,.10,24,21,16);
  room_quad_barrier();
 }
-static void room(int mobile_tilt){
+#if defined(ROOM_FIFO_CACHE)
+typedef struct {
+ unsigned valid,vertices,polygons,last_color;
+ int ambient;
+} LocalMeshFifo;
+static void local_mesh_part(LocalMeshFifo *cache,uint32_t *buffer,unsigned capacity,
+                       void (*draw)(void)){
+ unsigned before_v,before_p;
+ if(cache->valid&&cache->ambient==nursery_ambient){
+  glCallList(buffer);
+  glEnd();
+  frame_vertices+=cache->vertices;
+  frame_polygons+=cache->polygons;
+  last_vertex_color=cache->last_color;
+  return;
+ }
+ before_v=frame_vertices;before_p=frame_polygons;
+ cache->valid=0;
+ room_fifo_target=buffer;room_fifo_capacity=capacity;
+ room_fifo_used=1u;room_fifo_slot=0u;room_fifo_overflow=0;
+ room_fifo_recording=1;
+ /* Make the first packed color independent of the preceding geometry. */
+ last_vertex_color=~0u;
+ draw();
+ room_fifo_recording=0;
+ if(!room_fifo_overflow&&room_fifo_used>1u){
+  buffer[0]=room_fifo_used-1u;
+  cache->ambient=nursery_ambient;
+  cache->vertices=frame_vertices-before_v;
+  cache->polygons=frame_polygons-before_p;
+  cache->last_color=last_vertex_color;cache->valid=1;
+ }
+}
+/* The post-mobile scenery is matrix-free. Key only by its palette,
+ * not camera motion or the mobile's animated joint angles. */
+static uint32_t room_tail_fifo[512] __attribute__((aligned(32)));
+static LocalMeshFifo room_tail_meta;
+#endif
+static void room_tail(void){
  int i;
+ for(i=0;i<6;i++)wall_sticker(-.27f+i*.42f,2.34f+(i&1)*.08f,
+                                -3.015f,.11,.11,27,25,19);
+ /* Individual decorative labels on the shelf's toy blocks. */
+ for(i=0;i<4;i++)wall_sticker(2.16f+i*.26f,1.28f,-2.774f,
+                               .09f,.13f,27,26,22);
+ /* Blocks and balls visible in foreground. */
+ block(2.56,-1.04,1.54,.39,.36,.40,25,20,20);
+ block(2.56,-.70,1.54,.30,.32,.31,19,24,26);
+ block(-2.34,-1.05,1.68,.46,.36,.39,24,21,16);
+ ellipse(-2.68,-1.00,1.03,.22,.22,.20,20,26,21);
+ room_quad_barrier();
+}
+static void room_tail_draw(void){
+#if defined(ROOM_FIFO_CACHE)
+ local_mesh_part(&room_tail_meta,room_tail_fifo,512u,room_tail);
+#else
+ room_tail();
+#endif
+}
+static void room(int mobile_tilt){
  room_quad_batch=1u;
 #if defined(ROOM_FIFO_CACHE)
  /* All inputs that affect static geometry or its palette are part of the
@@ -886,17 +944,7 @@ static void room(int mobile_tilt){
  room_static();
 #endif
  crib_mobile(mobile_tilt); /* strings originate at the real crib bar */
- for(i=0;i<6;i++)wall_sticker(-.27f+i*.42f,2.34f+(i&1)*.08f,
-                                -3.015f,.11,.11,27,25,19);
- /* Individual decorative labels on the shelf's toy blocks. */
- for(i=0;i<4;i++)wall_sticker(2.16f+i*.26f,1.28f,-2.774f,
-                               .09f,.13f,27,26,22);
- /* Blocks and balls visible in foreground. */
- block(2.56,-1.04,1.54,.39,.36,.40,25,20,20);
- block(2.56,-.70,1.54,.30,.32,.31,19,24,26);
- block(-2.34,-1.05,1.68,.46,.36,.39,24,21,16);
- ellipse(-2.68,-1.00,1.03,.22,.22,.20,20,26,21);
- room_quad_barrier();
+ room_tail_draw();
  room_quad_batch=0u;
 }
 static void teddy_upper(void){
@@ -937,51 +985,19 @@ static void teddy_lower(void){
  * in the same original order and use the live matrix stack. */
 static uint32_t teddy_upper_fifo[2048] __attribute__((aligned(32)));
 static uint32_t teddy_lower_fifo[1024] __attribute__((aligned(32)));
-typedef struct {
- unsigned valid,vertices,polygons,last_color;
- int ambient;
-} TeddyFifo;
-static TeddyFifo teddy_upper_meta,teddy_lower_meta;
-static void teddy_part(TeddyFifo *cache,uint32_t *buffer,unsigned capacity,
-                       void (*draw)(void)){
- unsigned before_v,before_p;
- if(cache->valid&&cache->ambient==nursery_ambient){
-  glCallList(buffer);
-  glEnd();
-  frame_vertices+=cache->vertices;
-  frame_polygons+=cache->polygons;
-  last_vertex_color=cache->last_color;
-  return;
- }
- before_v=frame_vertices;before_p=frame_polygons;
- cache->valid=0;
- room_fifo_target=buffer;room_fifo_capacity=capacity;
- room_fifo_used=1u;room_fifo_slot=0u;room_fifo_overflow=0;
- room_fifo_recording=1;
- /* Make the first packed color independent of the preceding baby mesh. */
- last_vertex_color=~0u;
- draw();
- room_fifo_recording=0;
- if(!room_fifo_overflow&&room_fifo_used>1u){
-  buffer[0]=room_fifo_used-1u;
-  cache->ambient=nursery_ambient;
-  cache->vertices=frame_vertices-before_v;
-  cache->polygons=frame_polygons-before_p;
-  cache->last_color=last_vertex_color;cache->valid=1;
- }
-}
+static LocalMeshFifo teddy_upper_meta,teddy_lower_meta;
 #endif
 static void teddy(void){
  const float x=-1.28f,y=-.87f,z=.52f;
 #if defined(ROOM_FIFO_CACHE)
- teddy_part(&teddy_upper_meta,teddy_upper_fifo,2048u,teddy_upper);
+ local_mesh_part(&teddy_upper_meta,teddy_upper_fifo,2048u,teddy_upper);
 #else
  teddy_upper();
 #endif
  tilted_ellipse(x-.28f,y+.015f,z+.06f,.14f,.18f,.15f,-26,28,17,5);
  tilted_ellipse(x+.28f,y+.015f,z+.06f,.14f,.18f,.15f,26,28,17,5);
 #if defined(ROOM_FIFO_CACHE)
- teddy_part(&teddy_lower_meta,teddy_lower_fifo,1024u,teddy_lower);
+ local_mesh_part(&teddy_lower_meta,teddy_lower_fifo,1024u,teddy_lower);
 #else
  teddy_lower();
 #endif

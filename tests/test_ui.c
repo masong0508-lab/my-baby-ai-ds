@@ -1150,6 +1150,15 @@ int main(void){
   trial.stage=1;trial.round=1;trial.touch_active=0;
   ui_draw(&live,&trial,2,1,0,0,1,"DIAPER");
   trial.touch_active=1;trial.touch_start_x=36;trial.touch_start_y=150;
+  trial.touch_last_x=36;trial.touch_last_y=150;
+  ui_diaper_live(&trial,1);
+  /* A live update in a transparent ghost corner must survive release. */
+  screen[138*256+18]=0xe55au;
+  trial.touch_active=0;
+  ui_diaper_live(&trial,1);
+  assert(screen[138*256+18]==0xe55au);
+  ui_draw(&live,&trial,2,1,0,0,1,"DIAPER");
+  trial.touch_active=1;
   for(int step=0;step<5;step++){
    static const int xs[]={36,125,255,1,145};
    static const int ys[]={150,130,28,175,140};
