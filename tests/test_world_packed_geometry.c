@@ -32,8 +32,8 @@ typedef struct {
 } Vertex;
 
 static Vertex expected[130];
-static unsigned expected_count,expected_batches,expected_batch_vertices;
-static int expected_mode;
+static unsigned expected_count,expected_batches,expected_ends[5];
+static int expected_modes[5];
 static unsigned vertices,begins,ends,conversions,current_color,color_writes;
 
 v16 floattov16(float value){
@@ -42,8 +42,8 @@ v16 floattov16(float value){
 }
 
 void test_gl_begin(int mode){
- assert(mode==expected_mode&&begins==ends&&begins<expected_batches);
- assert(vertices==begins*expected_batch_vertices);
+ assert(begins==ends&&begins<expected_batches&&mode==expected_modes[begins]);
+ assert(vertices==(begins?expected_ends[begins-1u]:0u));
  begins++;
 }
 
@@ -61,7 +61,7 @@ void glVertex3v16(v16 x,v16 y,v16 z){
 }
 
 void test_gl_end(void){
- assert(begins==ends+1u&&vertices==begins*expected_batch_vertices);
+ assert(begins==ends+1u&&vertices==expected_ends[begins-1u]);
  ends++;
 }
 
@@ -112,8 +112,8 @@ static void check_fifo(const uint32_t *words,unsigned size,unsigned initial_colo
     assert(cursor==size&&commands==0u);
     break;
    case FIFO_BEGIN:
-    assert(strips<expected_batches&&index==strips*expected_batch_vertices);
-    assert(cursor<size&&words[cursor++]==(unsigned)expected_mode);
+    assert(strips<expected_batches&&index==(strips?expected_ends[strips-1u]:0u));
+    assert(cursor<size&&words[cursor++]==(unsigned)expected_modes[strips]);
     strips++;
     break;
    case FIFO_COLOR:
@@ -122,7 +122,7 @@ static void check_fifo(const uint32_t *words,unsigned size,unsigned initial_colo
     writes++;
     break;
    case FIFO_VERTEX16: {
-    assert(index<strips*expected_batch_vertices&&cursor+1u<size);
+    assert(strips&&index<expected_ends[strips-1u]&&cursor+1u<size);
     const Vertex *vertex=&expected[index++];
     uint32_t xy=(uint32_t)(uint16_t)vertex->x|
                 ((uint32_t)(uint16_t)vertex->y<<16);
@@ -142,9 +142,11 @@ static void check_fifo(const uint32_t *words,unsigned size,unsigned initial_colo
 
 static void begin_check(int mode,unsigned batches,unsigned batch_vertices,
                         int ambient,int record,unsigned initial_color){
- expected_mode=mode;
+ assert(batches<=5u);
  expected_batches=batches;
- expected_batch_vertices=batch_vertices;
+ for(unsigned i=0;i<batches;i++){
+  expected_modes[i]=mode;expected_ends[i]=(i+1u)*batch_vertices;
+ }
  expected_count=batches*batch_vertices;
  conversions=vertices=begins=ends=color_writes=0;
  palette_calculations=0;
@@ -324,6 +326,87 @@ static int check_crown_relief(const Ellipsoid *mesh,int record,int matching){
  return passed;
 }
 
+/* Independent original per-vertex equations and mixed primitive boundaries
+ * guard the live articulated hands and room props/contact shadows. */
+static Vertex make_reference(float x,float y,float z,int r,int g,int b,int shift){
+ return (Vertex){
+  (v16)(4096.f*x),(v16)(4096.f*y),(v16)(4096.f*z),
+  expected_channel(r,shift)|expected_channel(g,shift)<<5|
+   expected_channel(b,shift)<<10
+ };
+}
+static Vertex hand_reference(const Ellipsoid *m,unsigned index){
+ static const float cosine[]={1,.7071f,0,-.7071f,-1,-.7071f,0,.7071f};
+ static const float sine[]={0,.7071f,1,.7071f,0,-.7071f,-1,-.7071f};
+ static const float latitude[]={-1,-.54f,.54f,1};
+ unsigned cap=index/24u,part=index%3u,ring,sector;
+ int pole,shift;
+ if(index<48u){
+  sector=(index%24u/3u+(part==2u))%8u;
+  pole=part==1u;
+  ring=pole?(cap?3u:0u):(cap?2u:1u);
+  shift=pole?(cap?1:-2):(sector<3u?2:sector<5u?-3:0)+(cap?1:-1);
+ }else{
+  sector=((index-48u)/2u)%8u;
+  ring=1u+index%2u;pole=0;
+  shift=(sector<3u?2:sector<5u?-3:0)-1;
+ }
+ return make_reference(pole?m->x:m->x+(.13f*.842f)*cosine[sector],
+                       m->y+.125f*latitude[ring],
+                       pole?m->z:m->z+(.13f*.842f)*sine[sector],
+                       31,24,20,shift+m->ambient);
+}
+static Vertex block_reference(const Ellipsoid *m,unsigned index){
+ static const unsigned corners[]={4,5,7,6,1,0,2,3,0,4,6,2,5,1,3,7,6,7,3,2,0,1,5,4};
+ static const int shifts[]={2,-3,-2,-6,4,-8};
+ unsigned c=corners[index];
+ return make_reference(c&1u?m->x+m->rx*.5f:m->x-m->rx*.5f,
+                       c&2u?m->y+m->ry*.5f:m->y-m->ry*.5f,
+                       c&4u?m->z+m->rz*.5f:m->z-m->rz*.5f,
+                       m->red,m->green,m->blue,shifts[index/4u]+m->ambient);
+}
+static Vertex contact_reference(const Ellipsoid *m,unsigned index){
+ const float xx[]={m->x-m->rx*.7071f,m->x+m->rx*.7071f,m->x-m->rx,m->x+m->rx};
+ const float zz[]={m->z-m->rz,m->z+m->rz,m->z-m->rz*.7071f,m->z+m->rz*.7071f};
+ static const unsigned xs[]={0,1,1,0,2,0,0,2,1,3,3,1};
+ static const unsigned zs[]={0,0,1,1,2,0,1,3,0,2,3,1};
+ return make_reference(xx[xs[index]],m->y,zz[zs[index]],
+                       m->red,m->green,m->blue,m->ambient);
+}
+static int check_hand_props(const Ellipsoid *m,int record,int matching){
+ int passed=1;
+ unsigned initial;
+ for(unsigned i=0;i<66u;i++)expected[i]=hand_reference(m,i);
+ initial=matching?expected[0].color:~0u;
+ begin_check(GL_TRIANGLES,3u,22u,m->ambient,record,initial);
+ expected_ends[0]=24u;expected_ends[1]=48u;expected_ends[2]=66u;
+ expected_modes[2]=GL_QUAD_STRIP;
+ baby_hand(m->x,m->y,m->z);
+ finish_check(24u,record,initial);
+ if(conversions!=22u||palette_calculations!=5u){
+  fprintf(stderr,"Hand: expected 22/5 conversions/palette, got %u/%u\n",
+          conversions,palette_calculations);passed=0;
+ }
+ for(unsigned i=0;i<24u;i++)expected[i]=block_reference(m,i);
+ initial=matching?expected[0].color:~0u;
+ begin_check(GL_QUADS,1u,24u,m->ambient,record,initial);
+ block(m->x,m->y,m->z,m->rx,m->ry,m->rz,m->red,m->green,m->blue);
+ finish_check(6u,record,initial);
+ if(conversions!=6u||palette_calculations!=6u){
+  fprintf(stderr,"Box: expected 6/6 conversions/palette, got %u/%u\n",
+          conversions,palette_calculations);passed=0;
+ }
+ for(unsigned i=0;i<12u;i++)expected[i]=contact_reference(m,i);
+ initial=matching?expected[0].color:~0u;
+ begin_check(GL_QUADS,1u,12u,m->ambient,record,initial);
+ floor_contact(m->x,m->y,m->z,m->rx,m->rz,m->red,m->green,m->blue);
+ finish_check(3u,record,initial);
+ if(conversions!=9u||palette_calculations!=1u){
+  fprintf(stderr,"Contact: expected 9/1 conversions/palette, got %u/%u\n",
+          conversions,palette_calculations);passed=0;
+ }
+ return passed;
+}
 int main(void){
  static const Ellipsoid fixtures[]={
   /* Diagonal X coordinates touch fixed-point boundaries where a change
@@ -359,6 +442,8 @@ int main(void){
    passed&=check_head(&heads[i],i+1u,record,matching);
   for(unsigned i=0;i<sizeof(heads)/sizeof(heads[0]);i++)
    passed&=check_crown_relief(&heads[i],record,matching);
+  for(unsigned i=0;i<sizeof(heads)/sizeof(heads[0]);i++)
+   passed&=check_hand_props(&heads[i],record,matching);
  }
  if(!passed)return 1;
  puts("PASS: exact vertices, boundaries and inherited colors in immediate/FIFO "

@@ -131,17 +131,33 @@ static void room_quad_barrier(void){
   room_quad_batch=1u;
  }
 }
+/* Shared local coordinates are converted once, not once per vertex. */
+#if defined(ROOM_FIFO_CACHE)
+typedef v16 MeshCoord;
+#define mesh_coord(value) floattov16(value)
+#define mesh_vertex room_fifo_vertex16
+static void mesh_face(MeshCoord a,MeshCoord b,MeshCoord c,MeshCoord d,MeshCoord e,MeshCoord f,
+                      MeshCoord g,MeshCoord i,MeshCoord j,MeshCoord k,MeshCoord l,MeshCoord m){
+ mesh_vertex(a,b,c);mesh_vertex(d,e,f);mesh_vertex(g,i,j);mesh_vertex(k,l,m);
+}
+#else
+typedef float MeshCoord;
+#define mesh_coord(value) (value)
+#define mesh_vertex glVertex3f
+#define mesh_face face
+#endif
 static void block(float x,float y,float z,float width,float height,float depth,
                   int r,int g,int b){
- float l=x-width*.5f,rr=x+width*.5f,bot=y-height*.5f,top=y+height*.5f;
- float bk=z-depth*.5f,fr=z+depth*.5f;
+ const MeshCoord l=mesh_coord(x-width*.5f),rr=mesh_coord(x+width*.5f);
+ const MeshCoord bot=mesh_coord(y-height*.5f),top=mesh_coord(y+height*.5f);
+ const MeshCoord bk=mesh_coord(z-depth*.5f),fr=mesh_coord(z+depth*.5f);
  room_quad_begin();
- color(r,g,b,2);face(l,bot,fr,rr,bot,fr,rr,top,fr,l,top,fr);
- color(r,g,b,-3);face(rr,bot,bk,l,bot,bk,l,top,bk,rr,top,bk);
- color(r,g,b,-2);face(l,bot,bk,l,bot,fr,l,top,fr,l,top,bk);
- color(r,g,b,-6);face(rr,bot,fr,rr,bot,bk,rr,top,bk,rr,top,fr);
- color(r,g,b,4);face(l,top,fr,rr,top,fr,rr,top,bk,l,top,bk);
- color(r,g,b,-8);face(l,bot,bk,rr,bot,bk,rr,bot,fr,l,bot,fr);
+ color(r,g,b,2);mesh_face(l,bot,fr,rr,bot,fr,rr,top,fr,l,top,fr);
+ color(r,g,b,-3);mesh_face(rr,bot,bk,l,bot,bk,l,top,bk,rr,top,bk);
+ color(r,g,b,-2);mesh_face(l,bot,bk,l,bot,fr,l,top,fr,l,top,bk);
+ color(r,g,b,-6);mesh_face(rr,bot,fr,rr,bot,bk,rr,top,bk,rr,top,fr);
+ color(r,g,b,4);mesh_face(l,top,fr,rr,top,fr,rr,top,bk,l,top,bk);
+ color(r,g,b,-8);mesh_face(l,bot,bk,rr,bot,bk,rr,bot,fr,l,bot,fr);
  room_quad_end();
  frame_vertices+=24;
  frame_polygons+=6;
@@ -224,14 +240,16 @@ static void nursery_light_planes(void){
 static void floor_contact(float x,float y,float z,float rx,float rz,
                            int r,int g,int b){
  const float edge=rx*.7071f,depth=rz*.7071f;
+ const MeshCoord xl=mesh_coord(x-rx),xr=mesh_coord(x+rx);
+ const MeshCoord el=mesh_coord(x-edge),er=mesh_coord(x+edge);
+ const MeshCoord zl=mesh_coord(z-rz),zr=mesh_coord(z+rz);
+ const MeshCoord dl=mesh_coord(z-depth),dr=mesh_coord(z+depth);
+ const MeshCoord yy=mesh_coord(y);
  room_quad_begin();
  color(r,g,b,0);
- face(x-edge,y,z-rz,x+edge,y,z-rz,
-      x+edge,y,z+rz,x-edge,y,z+rz);
- face(x-rx,y,z-depth,x-edge,y,z-rz,
-      x-edge,y,z+rz,x-rx,y,z+depth);
- face(x+edge,y,z-rz,x+rx,y,z-depth,
-      x+rx,y,z+depth,x+edge,y,z+rz);
+ mesh_face(el,yy,zl,er,yy,zl,er,yy,zr,el,yy,zr);
+ mesh_face(xl,yy,dl,el,yy,zl,el,yy,zr,xl,yy,dr);
+ mesh_face(er,yy,zl,xr,yy,dl,xr,yy,dr,er,yy,zr);
  room_quad_end();
  frame_vertices+=12;frame_polygons+=3;
 }
@@ -1238,28 +1256,38 @@ void world_baby_motion_start(WorldBabyMotion *motion,WorldBabyPose from,
  * only these two articulated hands spend twelve extra vertices apiece. */
 static void baby_hand(float x,float y,float z){
  const float rx=.13f,ry=.125f,rz=.13f;
+ const float sx=rx*w[1],sz=rz*w[1];
+ MeshCoord xs[8],zs[8],ys[4];
+ const MeshCoord centerx=mesh_coord(x),centerz=mesh_coord(z);
+ const unsigned p[5]={packed_color(31,24,20,-4),packed_color(31,24,20,-2),
+  packed_color(31,24,20,-1),packed_color(31,24,20,1),packed_color(31,24,20,3)};
+ const unsigned shades[2][3]={{p[3],p[0],p[2]},{p[4],p[1],p[3]}};
  int cap,i,j,k;
+ for(i=0;i<8;i++){
+  xs[i]=mesh_coord(x+sx*cx[i]);zs[i]=mesh_coord(z+sz*cz[i]);
+ }
+ for(i=0;i<4;i++)ys[i]=mesh_coord(y+ry*h[i]);
  for(cap=0;cap<2;cap++){
   int ring=cap?2:1,pole=cap?3:0;
   glBegin(GL_TRIANGLES);
   for(i=0;i<8;i++){
    j=i;k=(i+1)&7;
-   color(31,24,20,(j<3?2:j<5?-3:0)+(cap?1:-1));
-   glVertex3f(x+rx*w[ring]*cx[j],y+ry*h[ring],z+rz*w[ring]*cz[j]);
+   submit_color(shades[cap][j<3?0:j<5?1:2]);
+   mesh_vertex(xs[j],ys[ring],zs[j]);
    /* One pole vertex, with one stable color across adjacent triangles. */
-   color(31,24,20,cap?1:-2);
-   glVertex3f(x,y+ry*h[pole],z);
-   color(31,24,20,(k<3?2:k<5?-3:0)+(cap?1:-1));
-   glVertex3f(x+rx*w[ring]*cx[k],y+ry*h[ring],z+rz*w[ring]*cz[k]);
+   submit_color(p[cap?3:1]);
+   mesh_vertex(centerx,ys[pole],centerz);
+   submit_color(shades[cap][k<3?0:k<5?1:2]);
+   mesh_vertex(xs[k],ys[ring],zs[k]);
   }
   glEnd();
  }
  glBegin(GL_QUAD_STRIP);
  for(i=0;i<=8;i++){
   j=i&7;
-  color(31,24,20,(j<3?2:j<5?-3:0)-1);
-  glVertex3f(x+rx*w[1]*cx[j],y+ry*h[1],z+rz*w[1]*cz[j]);
-  glVertex3f(x+rx*w[2]*cx[j],y+ry*h[2],z+rz*w[2]*cz[j]);
+  submit_color(shades[0][j<3?0:j<5?1:2]);
+  mesh_vertex(xs[j],ys[1],zs[j]);
+  mesh_vertex(xs[j],ys[2],zs[j]);
  }
  glEnd();
  frame_vertices+=66;frame_polygons+=24;

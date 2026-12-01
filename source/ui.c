@@ -1833,6 +1833,38 @@ static uint16_t diaper_ghost_bg[DIAPER_GHOST_W*DIAPER_GHOST_H];
 static int diaper_ghost_visible,diaper_ghost_x,diaper_ghost_y;
 static int diaper_live_valid,diaper_live_stage;
 static unsigned diaper_live_progress,diaper_live_seconds;
+/* Four pixels sit in the clipped capsule corners, over the mat. Save
+ * their original colors at full draw so shrinking also matches repaint. */
+static uint16_t diaper_wipe_under[4];
+static void diaper_wipe_capture(void){
+ diaper_wipe_under[0]=pixels[160*W+76];
+ diaper_wipe_under[1]=pixels[167*W+76];
+ diaper_wipe_under[2]=pixels[160*W+179];
+ diaper_wipe_under[3]=pixels[167*W+179];
+}
+static unsigned diaper_wipe_width(unsigned progress){
+ return progress>=90u?104u:progress*104u/90u;
+}
+static void diaper_wipe_update(unsigned progress){
+ unsigned old=diaper_wipe_width(diaper_live_progress);
+ unsigned next=diaper_wipe_width(progress);
+ diaper_live_progress=progress;
+ if(old==next)return;
+ cursor_erase();
+ if(next>old){
+  solid(76+(int)old,160,(int)(next-old),8,PINK);
+ }else{
+  solid(76+(int)next,160,(int)(old-next),8,WHITE);
+  if(!next){
+   pixels[160*W+76]=diaper_wipe_under[0];
+   pixels[167*W+76]=diaper_wipe_under[1];
+  }
+  if(old==104u){
+   pixels[160*W+179]=diaper_wipe_under[2];
+   pixels[167*W+179]=diaper_wipe_under[3];
+  }
+ }
+}
 static void diaper_ghost_restore(void){
  if(!diaper_ghost_visible)return;
  for(int y=0;y<DIAPER_GHOST_H;y++)
@@ -1869,11 +1901,8 @@ static void diaper_footer(const Arcade *a){
 void ui_diaper_live(const Arcade *a,int normal_footer){
  unsigned seconds;
  if(!pixels||!a||a->id!=1||!diaper_live_valid||a->stage!=diaper_live_stage)return;
- if(a->stage==0&&a->progress!=diaper_live_progress){
-  cursor_erase();
-  bar(74,158,108,a->progress,90,PINK);
-  diaper_live_progress=a->progress;
- }
+ if(a->stage==0&&a->progress!=diaper_live_progress)
+  diaper_wipe_update(a->progress);
  diaper_ghost_update(a);
  seconds=(a->timer+59u)/60u;
  if(normal_footer&&seconds!=diaper_live_seconds){
@@ -1905,6 +1934,7 @@ static void diaper_challenge(const Arcade *a){
  if(a->stage==0){
   solid(116,132,12,7,GOLD);solid(134,135,10,6,GOLD);
   sparkle(178,99,LEMON);
+  diaper_wipe_capture();
   bar(74,158,108,a->progress,90,PINK);
  }else if(a->stage==1){
   sprite(16,143,2,spr_diaper,11);

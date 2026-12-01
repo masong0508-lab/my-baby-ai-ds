@@ -1133,6 +1133,20 @@ int main(void){
    ui_draw(&live,&trial,2,1,0,0,1,"DIAPER");
    assert(!memcmp(live_pixels,screen,sizeof(live_pixels)));
   }
+  /* Include shrink/reset, saturation and parked cursor on the progress
+   * strip. The clipped capsule corner pixels must restore the mat. */
+  {
+   static const unsigned progress_values[]={90,100,50,0,1,89,90,2,0,80,30};
+   for(unsigned i=0;i<sizeof(progress_values)/sizeof(progress_values[0]);i++){
+    trial.progress=(uint8_t)progress_values[i];
+    ui_virtual_cursor_update(1,80,164,1);
+    ui_diaper_live(&trial,1);ui_arcade_clock(&trial);
+    ui_virtual_cursor_update(0,80,164,0);
+    memcpy(live_pixels,screen,sizeof(live_pixels));
+    ui_draw(&live,&trial,2,1,0,0,1,"DIAPER");
+    assert(!memcmp(live_pixels,screen,sizeof(live_pixels)));
+   }
+  }
   trial.stage=1;trial.round=1;trial.touch_active=0;
   ui_draw(&live,&trial,2,1,0,0,1,"DIAPER");
   trial.touch_active=1;trial.touch_start_x=36;trial.touch_start_y=150;
