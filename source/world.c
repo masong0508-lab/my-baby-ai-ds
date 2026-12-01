@@ -388,19 +388,34 @@ static void hair_cap(float x,float y,float z,float rx,float ry,float rz,
  static const float ring_z[12]={0,.5f,.866f,1,.866f,.5f,0,-.5f,-.866f,-1,-.866f,-.5f};
  static const float radius[4]={1,.86f,.55f,0};
  int a,i,j;
+#if defined(ROOM_FIFO_CACHE)
+ v16 xs[3][12],zs[3][12],lower_y[12];
+ const v16 top_y[3]={floattov16(y+ry*.64f),floattov16(y+ry*.86f),floattov16(y+ry)};
+ const v16 centerx=floattov16(x),centerz=floattov16(z);
+#else
  float xs[3][12],zs[3][12],lower_y[12];
  const float top_y[3]={y+ry*.64f,y+ry*.86f,y+ry};
+#endif
  unsigned shades[2][2];
  /* Adjacent strips share the same crown ring. Reuse coordinates and
   * color conversions, preserving multiplication order and winding. */
  for(a=0;a<3;a++){
   const float sx=rx*radius[a],sz=rz*radius[a];
   for(j=0;j<12;j++){
+#if defined(ROOM_FIFO_CACHE)
+   xs[a][j]=floattov16(x+sx*ring_x[j]);
+   zs[a][j]=floattov16(z+sz*ring_z[j]);
+#else
    xs[a][j]=x+sx*ring_x[j];zs[a][j]=z+sz*ring_z[j];
+#endif
   }
  }
  for(j=0;j<12;j++)
+#if defined(ROOM_FIFO_CACHE)
+  lower_y[j]=floattov16(y+ry*(.40f+(ring_z[j]>0?.14f*ring_z[j]:.03f*ring_z[j])));
+#else
   lower_y[j]=y+ry*(.40f+(ring_z[j]>0?.14f*ring_z[j]:.03f*ring_z[j]));
+#endif
  shades[0][0]=packed_color(red,green,blue,2);
  shades[0][1]=packed_color(red,green,blue,-1);
  shades[1][0]=packed_color(red,green,blue,4);
@@ -410,8 +425,13 @@ static void hair_cap(float x,float y,float z,float rx,float ry,float rz,
   for(i=0;i<=12;i++){
    j=i==12?0:i;
    submit_color(shades[a==2][j>=5]);
+#if defined(ROOM_FIFO_CACHE)
+   room_fifo_vertex16(xs[a][j],a==0?lower_y[j]:top_y[a-1],zs[a][j]);
+   room_fifo_vertex16(a==2?centerx:xs[a+1][j],top_y[a],a==2?centerz:zs[a+1][j]);
+#else
    glVertex3f(xs[a][j],a==0?lower_y[j]:top_y[a-1],zs[a][j]);
    glVertex3f(a==2?x:xs[a+1][j],top_y[a],a==2?z:zs[a+1][j]);
+#endif
   }
   glEnd();
  }
@@ -514,17 +534,37 @@ static void decor_relief(float x,float y,float z,float rx,float ry,float depth,
                          int red,int green,int blue){
  static const float dx[12]={1,.866f,.5f,0,-.5f,-.866f,-1,-.866f,-.5f,0,.5f,.866f};
  static const float dy[12]={0,.5f,.866f,1,.866f,.5f,0,-.5f,-.866f,-1,-.866f,-.5f};
- static const int shade[12]={-2,0,2,3,3,2,0,-2,-3,-4,-4,-3};
- unsigned i,j;
+ static const int shifts[6]={-4,-3,-2,0,2,3};
+ static const unsigned shade[12]={2,3,4,5,5,4,3,2,1,0,0,1};
+ unsigned i,j,colors[6];
+ for(i=0;i<6u;i++)colors[i]=packed_color(red,green,blue,shifts[i]);
+#if defined(ROOM_FIFO_CACHE)
+ const v16 centerx=floattov16(x),centery=floattov16(y),centerz=floattov16(z+depth);
+ const v16 edgez=floattov16(z);
+ v16 rimx[12],rimy[12];
+ for(i=0;i<12u;i++){
+  rimx[i]=floattov16(x+rx*dx[i]);
+  rimy[i]=floattov16(y+ry*dy[i]);
+ }
+#endif
  room_quad_barrier();
  glBegin(GL_TRIANGLES);
  for(i=0;i<12u;i++){
   j=(i+1u)%12u;
-  color(red,green,blue,3);glVertex3f(x,y,z+depth);
-  color(red,green,blue,shade[i]);
+  submit_color(colors[5]);
+#if defined(ROOM_FIFO_CACHE)
+  room_fifo_vertex16(centerx,centery,centerz);
+  submit_color(colors[shade[i]]);
+  room_fifo_vertex16(rimx[i],rimy[i],edgez);
+  submit_color(colors[shade[j]]);
+  room_fifo_vertex16(rimx[j],rimy[j],edgez);
+#else
+  glVertex3f(x,y,z+depth);
+  submit_color(colors[shade[i]]);
   glVertex3f(x+rx*dx[i],y+ry*dy[i],z);
-  color(red,green,blue,shade[j]);
+  submit_color(colors[shade[j]]);
   glVertex3f(x+rx*dx[j],y+ry*dy[j],z);
+#endif
  }
  glEnd();
  frame_vertices+=36;frame_polygons+=12;

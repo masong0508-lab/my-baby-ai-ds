@@ -261,6 +261,69 @@ static int check_head(const Ellipsoid *mesh,unsigned fixture,int record,int matc
  return 1;
 }
 
+/* Independent crown and relief oracles retain the original expressions,
+ * triangle winding, per-sector shading and primitive boundaries. */
+static const float crown_cosine[]={1,.866f,.5f,0,-.5f,-.866f,-1,-.866f,-.5f,0,.5f,.866f};
+static const float crown_sine[]={0,.5f,.866f,1,.866f,.5f,0,-.5f,-.866f,-1,-.866f,-.5f};
+
+static Vertex crown_reference(const Ellipsoid *mesh,unsigned index){
+ static const float radii[]={1,.86f,.55f,0};
+ unsigned band=index/26u,upper=index%2u,sector=(index%26u/2u)%12u;
+ unsigned ring=band+upper;
+ float zdir=crown_sine[sector];
+ float x=mesh->x+(mesh->rx*radii[ring])*crown_cosine[sector];
+ float z=mesh->z+(mesh->rz*radii[ring])*zdir;
+ float y=ring==0u?mesh->y+mesh->ry*(.40f+(zdir>0?.14f*zdir:.03f*zdir)):
+         ring==1u?mesh->y+mesh->ry*.64f:ring==2u?mesh->y+mesh->ry*.86f:mesh->y+mesh->ry;
+ int shift=mesh->ambient+(band==2u?(sector>=5u?1:4):(sector>=5u?-1:2));
+ return (Vertex){
+  (v16)(4096.f*x),(v16)(4096.f*y),(v16)(4096.f*z),
+  expected_channel(mesh->red,shift)|expected_channel(mesh->green,shift)<<5|
+   expected_channel(mesh->blue,shift)<<10
+ };
+}
+
+static Vertex relief_reference(const Ellipsoid *mesh,unsigned index){
+ static const int shifts[]={-2,0,2,3,3,2,0,-2,-3,-4,-4,-3};
+ unsigned part=index%3u,sector=(index/3u+(part==2u))%12u;
+ float x=part?mesh->x+mesh->rx*crown_cosine[sector]:mesh->x;
+ float y=part?mesh->y+mesh->ry*crown_sine[sector]:mesh->y;
+ float z=part?mesh->z:mesh->z+mesh->rz;
+ int shift=mesh->ambient+(part?shifts[sector]:3);
+ return (Vertex){
+  (v16)(4096.f*x),(v16)(4096.f*y),(v16)(4096.f*z),
+  expected_channel(mesh->red,shift)|expected_channel(mesh->green,shift)<<5|
+   expected_channel(mesh->blue,shift)<<10
+ };
+}
+
+static int check_crown_relief(const Ellipsoid *mesh,int record,int matching){
+ int passed=1;
+ for(unsigned i=0;i<78u;i++)expected[i]=crown_reference(mesh,i);
+ unsigned initial_color=matching?expected[0].color:~0u;
+ begin_check(GL_QUAD_STRIP,3u,26u,mesh->ambient,record,initial_color);
+ hair_cap(mesh->x,mesh->y,mesh->z,mesh->rx,mesh->ry,mesh->rz,
+          mesh->red,mesh->green,mesh->blue);
+ finish_check(36u,record,initial_color);
+ if(conversions!=89u||palette_calculations!=4u){
+  fprintf(stderr,"Crown: expected 89/4 conversions/palette calculations, got %u/%u\n",
+          conversions,palette_calculations);
+  passed=0;
+ }
+ for(unsigned i=0;i<36u;i++)expected[i]=relief_reference(mesh,i);
+ initial_color=matching?expected[0].color:~0u;
+ begin_check(GL_TRIANGLES,1u,36u,mesh->ambient,record,initial_color);
+ decor_relief(mesh->x,mesh->y,mesh->z,mesh->rx,mesh->ry,mesh->rz,
+              mesh->red,mesh->green,mesh->blue);
+ finish_check(12u,record,initial_color);
+ if(conversions!=28u||palette_calculations!=6u){
+  fprintf(stderr,"Relief: expected 28/6 conversions/palette calculations, got %u/%u\n",
+          conversions,palette_calculations);
+  passed=0;
+ }
+ return passed;
+}
+
 int main(void){
  static const Ellipsoid fixtures[]={
   /* Diagonal X coordinates touch fixed-point boundaries where a change
@@ -294,10 +357,12 @@ int main(void){
    passed&=check_oval(&ovals[i],i+1u,record,matching);
   for(unsigned i=0;i<sizeof(heads)/sizeof(heads[0]);i++)
    passed&=check_head(&heads[i],i+1u,record,matching);
+  for(unsigned i=0;i<sizeof(heads)/sizeof(heads[0]);i++)
+   passed&=check_crown_relief(&heads[i],record,matching);
  }
  if(!passed)return 1;
  puts("PASS: exact vertices, boundaries and inherited colors in immediate/FIFO "
       "output: ellipsoid 54/22, oval 24/20, rounded mesh 130/56 "
-      "(vertices/conversions); two oval palette calculations");
+      "(vertices/conversions); two oval palette calculations; crown 78/89, relief 36/28");
  return 0;
 }
