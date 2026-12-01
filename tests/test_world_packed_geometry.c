@@ -480,6 +480,50 @@ static void check_room_tail_cache(void){
  room_quad_batch=0u;allow_replay=0;
  puts("PASS: room tail 166 vertices / 52 polygons, cold and warm palette fixtures");
 }
+/* Reuse the independently checked ellipsoid and hand equations. A
+ * warm limb must replay exactly its cold vertex and color stream even
+ * when another limb was drawn in between or the lighting changes. */
+static void check_limb_caches(void){
+ static const int ambient_values[]={0,-6,2,0};
+ Ellipsoid shapes[LIMB_COUNT]={
+  {0,0,0,.14f,.18f,.15f,28,17,5,0},
+  {0,0,0,.205f,.22f,.195f,17,25,26,0},
+  {0,0,0,.14f,.18f,.14f,31,23,19,0},
+  {-.18f,-.25f,.305f,0,0,0,31,24,20,0},
+  {.18f,-.25f,.305f,0,0,0,31,24,20,0}
+ };
+ allow_replay=1;
+ for(unsigned id=0;id<LIMB_COUNT;id++)limb_meta[id].valid=0;
+ for(unsigned a=0;a<sizeof(ambient_values)/sizeof(ambient_values[0]);a++){
+  for(unsigned warm=0;warm<2u;warm++){
+   for(unsigned id=0;id<LIMB_COUNT;id++){
+    unsigned hand=id>=LIMB_HAND_LEFT;
+    unsigned count=hand?66u:54u;
+    shapes[id].ambient=ambient_values[a];
+    for(unsigned j=0;j<count;j++)
+     expected[j]=hand?hand_reference(&shapes[id],j):reference_vertex(&shapes[id],j);
+    begin_check(hand?GL_TRIANGLES:GL_QUAD_STRIP,3u,hand?22u:18u,
+                ambient_values[a],0,~0u);
+    if(hand){
+     expected_ends[0]=24u;expected_ends[1]=48u;expected_ends[2]=66u;
+     expected_modes[2]=GL_QUAD_STRIP;
+    }
+    room_quad_batch=0u;replays=0;
+    limb_mesh(id);
+    assert(vertices==count&&begins==3u&&ends==3u);
+    assert(frame_vertices==count&&frame_polygons==24u);
+    assert(last_vertex_color==current_color);
+    assert(limb_meta[id].valid&&limb_meta[id].ambient==ambient_values[a]);
+    assert(limb_fifo[id][0]<256u&&!room_fifo_overflow&&!room_fifo_recording);
+    if(warm)assert(replays==1u&&conversions==0u&&palette_calculations==0u);
+    else assert(replays==0u&&conversions==22u&&palette_calculations==5u);
+    check_fifo(limb_fifo[id],limb_fifo[id][0]+1u,~0u);
+   }
+  }
+ }
+ allow_replay=0;
+ puts("PASS: five fixed limb meshes, cold/warm interleaved streams and ambient invalidation");
+}
 int main(void){
  static const Ellipsoid fixtures[]={
   /* Diagonal X coordinates touch fixed-point boundaries where a change
@@ -519,6 +563,7 @@ int main(void){
    passed&=check_hand_props(&heads[i],record,matching);
  }
  check_room_tail_cache();
+ check_limb_caches();
  if(!passed)return 1;
  puts("PASS: exact vertices, boundaries and inherited colors in immediate/FIFO "
       "output: ellipsoid 54/22, oval 24/20, rounded mesh 130/56 "

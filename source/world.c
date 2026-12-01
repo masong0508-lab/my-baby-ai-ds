@@ -987,6 +987,39 @@ static uint32_t teddy_upper_fifo[2048] __attribute__((aligned(32)));
 static uint32_t teddy_lower_fifo[1024] __attribute__((aligned(32)));
 static LocalMeshFifo teddy_upper_meta,teddy_lower_meta;
 #endif
+/* Each limb's local shape is fixed. Replay it under the original live
+ * joint matrices instead of resampling its rings on every animation tick.
+ * The two hand centers retain separate streams: moving their centers into
+ * a matrix would change fixed-point rounding. Ambient changes invalidate
+ * each palette independently. A full cache miss retains the original draw. */
+static void baby_hand(float x,float y,float z);
+enum { LIMB_TEDDY,LIMB_SLEEVE,LIMB_FOREARM,LIMB_HAND_LEFT,LIMB_HAND_RIGHT,LIMB_COUNT };
+static void limb_teddy(void){ellipse(0,0,0,.14f,.18f,.15f,28,17,5);}
+static void limb_sleeve(void){ellipse(0,0,0,.205f,.22f,.195f,17,25,26);}
+static void limb_forearm(void){ellipse(0,0,0,.14f,.18f,.14f,31,23,19);}
+static void limb_hand_left(void){baby_hand(-.18f,-.25f,.305f);}
+static void limb_hand_right(void){baby_hand(.18f,-.25f,.305f);}
+static void (*const limb_geometry[LIMB_COUNT])(void)={
+ limb_teddy,limb_sleeve,limb_forearm,limb_hand_left,limb_hand_right
+};
+#if defined(ROOM_FIFO_CACHE)
+static uint32_t limb_fifo[LIMB_COUNT][256] __attribute__((aligned(32)));
+static LocalMeshFifo limb_meta[LIMB_COUNT];
+#endif
+static void limb_mesh(unsigned id){
+#if defined(ROOM_FIFO_CACHE)
+ local_mesh_part(&limb_meta[id],limb_fifo[id],256u,limb_geometry[id]);
+#else
+ limb_geometry[id]();
+#endif
+}
+static void tilted_limb(float x,float y,float z,int degrees,unsigned id){
+ glPushMatrix();
+ glTranslatef(x,y,z);
+ glRotateZi(model_angle(degrees));
+ limb_mesh(id);
+ glPopMatrix(1);
+}
 static void teddy(void){
  const float x=-1.28f,y=-.87f,z=.52f;
 #if defined(ROOM_FIFO_CACHE)
@@ -994,8 +1027,8 @@ static void teddy(void){
 #else
  teddy_upper();
 #endif
- tilted_ellipse(x-.28f,y+.015f,z+.06f,.14f,.18f,.15f,-26,28,17,5);
- tilted_ellipse(x+.28f,y+.015f,z+.06f,.14f,.18f,.15f,26,28,17,5);
+ tilted_limb(x-.28f,y+.015f,z+.06f,-26,LIMB_TEDDY);
+ tilted_limb(x+.28f,y+.015f,z+.06f,26,LIMB_TEDDY);
 #if defined(ROOM_FIFO_CACHE)
  local_mesh_part(&teddy_lower_meta,teddy_lower_fifo,1024u,teddy_lower);
 #else
@@ -1314,10 +1347,9 @@ static void baby_arm(int direction,int angle,int forward){
  glTranslatef(side*.45f,-.21f,-.025f);
  glRotateZi(model_angle(direction*angle));
  glRotateXi(model_angle(-forward));
- ellipse(0,0,0,.205f,.22f,.195f,17,25,26);
- tilted_ellipse(side*.10f,-.16f,.17f,
-                .14f,.18f,.14f,direction*26,31,23,19);
- baby_hand(side*.18f,-.25f,.305f);
+ limb_mesh(LIMB_SLEEVE);
+ tilted_limb(side*.10f,-.16f,.17f,direction*26,LIMB_FOREARM);
+ limb_mesh(direction<0?LIMB_HAND_LEFT:LIMB_HAND_RIGHT);
  glPopMatrix(1);
 }
 /* Baby A.I. hero model. One stable chibi silhouette with a connected

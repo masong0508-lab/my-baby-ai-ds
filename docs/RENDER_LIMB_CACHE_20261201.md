@@ -1,0 +1,5 @@
+# Fixed local limb streams
+
+Base aa32fd1ae9148d7427e9fa91c6e9a50a705f2ab2, all eleven jobs passed. Cache five local meshes in 256-word aligned entries (5 KiB payload plus metadata): teddy arms, sleeve, forearm, separate left/right hands. Keep matrix push, translation, rotation and pop in original order; retain handed coordinates before fixed-point conversion. Reuse existing ambient-keyed bounded recorder and immediate fallback; no changes to gameplay, animation cadence, polygon budget or save format.
+
+Focused host C harness (stubbed geometry emission, actual cache control flow): uncached baseline failed warm replay; candidate passed 20 cold captures and 20 warm replays across four ambient states, including UBSan. Repository geometry fixtures verify all actual emitted vertices, colors, primitive boundaries, FIFO payloads, interleaved identities and palette invalidation. Full host/native CI is required before certification. Geometry replay reduces CPU submissions, not necessarily measured FPS.
