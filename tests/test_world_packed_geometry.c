@@ -31,10 +31,11 @@ typedef struct {
  unsigned color;
 } Vertex;
 
-static Vertex expected[166];
+enum { MAX_TEST_VERTICES=412, MAX_TEST_BATCHES=24 };
+static Vertex expected[MAX_TEST_VERTICES];
 static unsigned allow_replay,replays;
-static unsigned expected_count,expected_batches,expected_ends[5];
-static int expected_modes[5];
+static unsigned expected_count,expected_batches,expected_ends[MAX_TEST_BATCHES];
+static int expected_modes[MAX_TEST_BATCHES];
 static unsigned vertices,begins,ends,conversions,current_color,color_writes;
 
 v16 floattov16(float value){
@@ -72,7 +73,7 @@ void glCallList(const uint32_t *words){
  assert(allow_replay);
  replays++;
  unsigned cursor=1,size=words[0]+1u;
- assert(size<=512u);
+ assert(size<=1536u);
  while(cursor<size){
   uint32_t commands=words[cursor++];
   for(unsigned slot=0;slot<4;slot++,commands>>=8){
@@ -165,7 +166,7 @@ static void check_fifo(const uint32_t *words,unsigned size,unsigned initial_colo
 
 static void begin_check(int mode,unsigned batches,unsigned batch_vertices,
                         int ambient,int record,unsigned initial_color){
- assert(batches<=5u);
+ assert(batches<=MAX_TEST_BATCHES);
  expected_batches=batches;
  for(unsigned i=0;i<batches;i++){
   expected_modes[i]=mode;expected_ends[i]=(i+1u)*batch_vertices;
@@ -524,6 +525,111 @@ static void check_limb_caches(void){
  allow_replay=0;
  puts("PASS: five fixed limb meshes, cold/warm interleaved streams and ambient invalidation");
 }
+/* Build a reference for the two complete matrix-free model groups using
+ * the original per-mesh equations, including the original quad winding.
+ * Record exact BEGIN boundaries as well as effective colors and vertices. */
+static void group_batch(int mode,unsigned count){
+ assert(expected_batches<MAX_TEST_BATCHES);
+ assert(expected_count+count<=MAX_TEST_VERTICES);
+ expected_modes[expected_batches]=mode;
+ expected_count+=count;
+ expected_ends[expected_batches++]=expected_count;
+}
+static void group_ellipsoid(const Ellipsoid *m,int rounded){
+ unsigned index=expected_count;
+ unsigned n=rounded?130u:54u;
+ for(unsigned j=0;j<(rounded?5u:3u);j++)
+  group_batch(GL_QUAD_STRIP,rounded?26u:18u);
+ for(unsigned j=0;j<n;j++)
+  expected[index+j]=rounded?reference_head(m,j):reference_vertex(m,j);
+}
+static void group_oval(const Oval *m){
+ unsigned index=expected_count;
+ group_batch(GL_TRIANGLES,24u);
+ for(unsigned j=0;j<24u;j++)expected[index+j]=reference_oval(m,j);
+}
+static void group_mark(float x,float y,float z,float sx,float sy,
+                       int red,int green,int blue,int ambient){
+ unsigned index=expected_count;
+ group_batch(GL_QUADS,4u);
+ for(unsigned j=0;j<4u;j++)
+  expected[index+j]=make_reference(x+((j==1u||j==2u)?sx*.5f:-sx*.5f),
+        y+(j>=2u?sy*.5f:-sy*.5f),z,red,green,blue,ambient);
+}
+static void group_fringe(float x,float y,float z,float sx,float sy,float skew,int ambient){
+ unsigned index=expected_count;
+ group_batch(GL_QUADS,4u);
+ expected[index]=make_reference(x-sx*.5f,y+sy*.5f,z-.016f,17,11,8,ambient+1);
+ expected[index+1u]=make_reference(x+sx*.5f,y+sy*.5f,z-.016f,17,11,8,ambient+1);
+ expected[index+2u]=make_reference(x+sx*.43f+skew,y-sy*.5f,z+.009f,15,10,8,ambient-1);
+ expected[index+3u]=make_reference(x-sx*.43f+skew,y-sy*.5f,z+.009f,15,10,8,ambient-1);
+}
+static void build_group_reference(int head,int ambient){
+ expected_count=expected_batches=0;
+ if(!head){
+  Ellipsoid shapes[]={
+   {0,-.75f,-.07f,.46f,.31f,.34f,17,25,26,ambient},
+   {-.32f,-.93f,.14f,.245f,.22f,.27f,16,24,26,ambient},
+   {.32f,-.93f,.14f,.245f,.22f,.27f,16,24,26,ambient},
+   {-.365f,-1.08f,.36f,.235f,.13f,.24f,29,27,22,ambient},
+   {.365f,-1.08f,.36f,.235f,.13f,.24f,29,27,22,ambient}
+  };
+  for(unsigned j=0;j<5u;j++)group_ellipsoid(&shapes[j],0);
+  group_mark(-.365f,-1.105f,.599f,.25f,.035f,23,24,21,ambient);
+  group_mark(.365f,-1.105f,.599f,.25f,.035f,23,24,21,ambient);
+ }else{
+  const Ellipsoid skull={0,.54f,.045f,.61f,.615f,.45f,30,22,19,ambient};
+  const Ellipsoid ears[]={
+   {-.575f,.49f,.065f,.105f,.145f,.09f,31,23,19,ambient},
+   {.575f,.49f,.065f,.105f,.145f,.09f,31,23,19,ambient}
+  };
+  const Oval inset[]={
+   {-.590f,.495f,.155f,.043f,.080f,26,16,14,2,ambient},
+   {.590f,.495f,.155f,.043f,.080f,26,16,14,2,ambient}
+  };
+  const Ellipsoid crown={0,.54f,.035f,.625f,.63f,.465f,16,11,8,ambient};
+  const Ellipsoid clip={-.39f,1.018f,.365f,.075f,.069f,.029f,29,14,20,ambient};
+  group_ellipsoid(&skull,1);
+  for(unsigned j=0;j<2u;j++)group_ellipsoid(&ears[j],0);
+  for(unsigned j=0;j<2u;j++)group_oval(&inset[j]);
+  unsigned index=expected_count;
+  for(unsigned j=0;j<3u;j++)group_batch(GL_QUAD_STRIP,26u);
+  for(unsigned j=0;j<78u;j++)expected[index+j]=crown_reference(&crown,j);
+  group_fringe(-.19f,.948f,.44f,.29f,.105f,.045f,ambient);
+  group_fringe(.16f,.959f,.438f,.28f,.095f,-.04f,ambient);
+  group_fringe(-.015f,1.008f,.436f,.16f,.077f,-.025f,ambient);
+  index=expected_count;group_batch(GL_TRIANGLES,36u);
+  for(unsigned j=0;j<36u;j++)expected[index+j]=relief_reference(&clip,j);
+ }
+ assert(expected_count==(head?412u:278u));
+ assert(expected_batches==(head?20u:17u));
+}
+static void check_body_caches(void){
+ static const int lights[]={0,-6,2,0};
+ baby_lower_meta.valid=baby_head_meta.valid=0;
+ allow_replay=1;
+ for(unsigned a=0;a<sizeof(lights)/sizeof(lights[0]);a++){
+  for(unsigned warm=0;warm<2u;warm++)for(int head=0;head<2;head++){
+   LocalMeshFifo *meta=head?&baby_head_meta:&baby_lower_meta;
+   const uint32_t *fifo=head?baby_head_fifo:baby_lower_fifo;
+   unsigned capacity=head?1536u:1024u;
+   begin_check(GL_QUADS,0u,0u,lights[a],0,~0u);
+   build_group_reference(head,lights[a]);
+   room_quad_batch=0u;replays=0;
+   if(head)baby_head_mesh();else baby_lower_mesh();
+   assert(vertices==expected_count&&begins==expected_batches&&ends==expected_batches);
+   assert(frame_vertices==expected_count&&frame_polygons==(head?175u:122u));
+   assert(last_vertex_color==current_color);
+   assert(meta->valid&&meta->ambient==lights[a]);
+   assert(fifo[0]<capacity&&!room_fifo_overflow&&!room_fifo_recording);
+   if(warm)assert(replays==1u&&conversions==0u&&palette_calculations==0u);
+   else assert(replays==0u&&conversions>0u&&palette_calculations>0u);
+   check_fifo(fifo,fifo[0]+1u,~0u);
+  }
+ }
+ allow_replay=0;
+ puts("PASS: body/head 690 vertices / 297 polygons; exact cold and warm streams");
+}
 int main(void){
  static const Ellipsoid fixtures[]={
   /* Diagonal X coordinates touch fixed-point boundaries where a change
@@ -564,6 +670,7 @@ int main(void){
  }
  check_room_tail_cache();
  check_limb_caches();
+ check_body_caches();
  if(!passed)return 1;
  puts("PASS: exact vertices, boundaries and inherited colors in immediate/FIFO "
       "output: ellipsoid 54/22, oval 24/20, rounded mesh 130/56 "

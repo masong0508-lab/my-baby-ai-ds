@@ -1357,6 +1357,57 @@ static void baby_arm(int direction,int angle,int forward){
  * previous dark bob, gaping mouth/teeth, flaring jeans and detached facial
  * layers were the main reason the character looked frightening at 256x192.
  * Only ROM-native primitive meshes; no texture or framebuffer allocation. */
+/* These two matrix-free runs stay attached to their existing live parent
+ * transforms. Breathing, eyes, expressions, speech and arm poses remain
+ * outside the caches. Preserve the original fixed-point rounding and
+ * primitive order, including the ear inset, shoe marks and hair fringe. */
+static void baby_lower_geometry(void){
+ /* Footed one-piece romper, short legs and soft shoes: no adult denim. */
+ ellipse(0,-.75f,-.07f,.46f,.31f,.34f,17,25,26);
+ ellipse(-.32f,-.93f,.14f,.245f,.22f,.27f,16,24,26);
+ ellipse(.32f,-.93f,.14f,.245f,.22f,.27f,16,24,26);
+ ellipse(-.365f,-1.08f,.36f,.235f,.13f,.24f,29,27,22);
+ ellipse(.365f,-1.08f,.36f,.235f,.13f,.24f,29,27,22);
+ soft_mark(-.365f,-1.105f,.599f,.25f,.035f,23,24,21);
+ soft_mark(.365f,-1.105f,.599f,.25f,.035f,23,24,21);
+}
+static void baby_head_geometry(void){
+ /* Rounded unified face. No second oversized jaw shell, no floating teeth. */
+ soft_head(0,.54f,.045f,.61f,.615f,.45f,30,22,19);
+ ellipse(-.575f,.49f,.065f,.105f,.145f,.09f,31,23,19);
+ ellipse(.575f,.49f,.065f,.105f,.145f,.09f,31,23,19);
+ /* Small inset, warm inner-ear contours remain attached to the head
+  * through every neck, gaze and roughhouse pose. */
+ face_oval(-.590f,.495f,.155f,.043f,.080f,26,16,14,2);
+ face_oval(.590f,.495f,.155f,.043f,.080f,26,16,14,2);
+ /* Chestnut cap and two small swept tufts; old long side hair removed. */
+ hair_cap(0,.54f,.035f,.625f,.63f,.465f,16,11,8);
+ hair_fringe(-.19f,.948f,.44f,.29f,.105f,.045f);
+ hair_fringe(.16f,.959f,.438f,.28f,.095f,-.04f);
+ hair_fringe(-.015f,1.008f,.436f,.16f,.077f,-.025f);
+ decor_relief(-.39f,1.018f,.365f,.075f,.069f,.029f,29,14,20);
+}
+#if defined(ROOM_FIFO_CACHE)
+/* Each capacity bounds even one color command per vertex plus all
+ * primitive headers: lower 278 vertices, head 412 vertices. */
+static uint32_t baby_lower_fifo[1024] __attribute__((aligned(32)));
+static uint32_t baby_head_fifo[1536] __attribute__((aligned(32)));
+static LocalMeshFifo baby_lower_meta,baby_head_meta;
+#endif
+static void baby_lower_mesh(void){
+#if defined(ROOM_FIFO_CACHE)
+ local_mesh_part(&baby_lower_meta,baby_lower_fifo,1024u,baby_lower_geometry);
+#else
+ baby_lower_geometry();
+#endif
+}
+static void baby_head_mesh(void){
+#if defined(ROOM_FIFO_CACHE)
+ local_mesh_part(&baby_head_meta,baby_head_fifo,1536u,baby_head_geometry);
+#else
+ baby_head_geometry();
+#endif
+}
 static void baby_model(const Game *s,uint32_t frame,int action,
                        const Roughhouse *rag,uint32_t action_age,
                        int attention,const WorldBabyMotion *motion){
@@ -1398,14 +1449,7 @@ static void baby_model(const Game *s,uint32_t frame,int action,
   glRotateXi(model_angle(pitch));
   glTranslatef(0,1.08f,-.36f);
  }
- /* Footed one-piece romper, short legs and soft shoes: no adult denim. */
- ellipse(0,-.75f,-.07f,.46f,.31f,.34f,17,25,26);
- ellipse(-.32f,-.93f,.14f,.245f,.22f,.27f,16,24,26);
- ellipse(.32f,-.93f,.14f,.245f,.22f,.27f,16,24,26);
- ellipse(-.365f,-1.08f,.36f,.235f,.13f,.24f,29,27,22);
- ellipse(.365f,-1.08f,.36f,.235f,.13f,.24f,29,27,22);
- soft_mark(-.365f,-1.105f,.599f,.25f,.035f,23,24,21);
- soft_mark(.365f,-1.105f,.599f,.25f,.035f,23,24,21);
+ baby_lower_mesh();
  /* Layered shadow + warm collar replaces the single white floating coin. */
  /* Preserve shoulder, collar and face attachment: only the upper torso
   * expands by a few percent for a legible but restrained breath. */
@@ -1441,20 +1485,7 @@ static void baby_model(const Game *s,uint32_t frame,int action,
   * Avoid large yaw: low-poly eyes/ears remain recognizable in profile. */
  if(rig.yaw)glRotateYi(model_angle(rig.yaw));
  if(attention)glRotateYi(model_angle(attention));
- /* Rounded unified face. No second oversized jaw shell, no floating teeth. */
- soft_head(0,.54f,.045f,.61f,.615f,.45f,30,22,19);
- ellipse(-.575f,.49f,.065f,.105f,.145f,.09f,31,23,19);
- ellipse(.575f,.49f,.065f,.105f,.145f,.09f,31,23,19);
- /* Small inset, warm inner-ear contours remain attached to the head
-  * through every neck, gaze and roughhouse pose. */
- face_oval(-.590f,.495f,.155f,.043f,.080f,26,16,14,2);
- face_oval(.590f,.495f,.155f,.043f,.080f,26,16,14,2);
- /* Chestnut cap and two small swept tufts; old long side hair removed. */
- hair_cap(0,.54f,.035f,.625f,.63f,.465f,16,11,8);
- hair_fringe(-.19f,.948f,.44f,.29f,.105f,.045f);
- hair_fringe(.16f,.959f,.438f,.28f,.095f,-.04f);
- hair_fringe(-.015f,1.008f,.436f,.16f,.077f,-.025f);
- decor_relief(-.39f,1.018f,.365f,.075f,.069f,.029f,29,14,20);
+ baby_head_mesh();
  /* Front-facing rounded surfaces follow the skin, with a softly shaded
   * rim instead of four stacked full ellipsoids. Closed eyes retain the
   * same gentle crease and the full face stays on the neck transform. */
