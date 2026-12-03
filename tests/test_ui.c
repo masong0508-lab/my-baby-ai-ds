@@ -1122,7 +1122,7 @@ int main(void){
  /* Static cabinet timer-only updates match full repaint pixel-for-pixel. */
  {
   static uint16_t unchanged[256*192];
-  static const unsigned periods[16]={3,0,60,3,4,0,3,3,3,3,0,3,0,60,0,0};
+  static const unsigned periods[16]={3,0,60,3,4,0,3,3,3,3,0,3,0,0,0,0};
   Game live=g,sandbox;
   Arcade trial;
   for(unsigned id=0;id<MBAI_GAMES;id++){
@@ -1142,6 +1142,61 @@ int main(void){
    assert(!memcmp(unchanged,screen,sizeof(unchanged)));
    verify_coverage();
   }
+ }
+ /* Garden watering: real input and time ticks, three targets, all
+  * visible increments, shrink/reset, a staged frame, cursor and footer.
+  * Compare the whole bitmap with a full paint, not just the bar. */
+ {
+  static uint16_t live_pixels[256*192],staging[256*192];
+  Game live=g,sandbox;
+  Arcade trial;
+  assert(game_arcade_practice_start(&live,&sandbox,&trial,13));
+  for(unsigned lane=0;lane<3u;lane++){
+   trial.target=(uint8_t)lane;trial.progress=0;
+   trial.timer=trial.timer_limit;
+   ui_draw(&live,&trial,2,13,0,0,1,"GARDEN");
+   for(unsigned step=0;step<49u;step++){
+    (void)game_arcade_garden_touch(&sandbox,&trial,1,46+(int)lane*82,140);
+    game_arcade_tick(&sandbox,&trial);
+    assert(trial.progress==2u*(step+1u));
+    ui_virtual_cursor_update(1,22+(int)lane*82,97,1);
+    ui_garden_live(&trial);ui_arcade_clock(&trial);
+    ui_virtual_cursor_update(0,22+(int)lane*82,97,0);
+    memcpy(live_pixels,screen,sizeof(live_pixels));
+    ui_draw(&live,&trial,2,13,0,0,1,"GARDEN");
+    assert(!memcmp(live_pixels,screen,sizeof(live_pixels)));
+    verify_coverage();
+   }
+   /* Present a staged full frame, then change progress several times
+    * without a full repaint. Test saturation at 100, not gameplay past
+    * a successful flower (which instead advances the target). */
+   trial.progress=100;
+   ui_init(staging);ui_draw(&live,&trial,2,13,0,0,1,"GARDEN");
+   ui_virtual_cursor_update(1,22+(int)lane*82,97,1);
+   memcpy(screen,staging,sizeof(staging));ui_init(screen);
+   trial.progress=2;ui_garden_live(&trial);
+   ui_virtual_cursor_update(1,24+(int)lane*82,97,1);
+   trial.progress=0;ui_garden_live(&trial);
+   trial.progress=75;ui_garden_live(&trial);
+   trial.progress=33;ui_garden_live(&trial);
+   ui_virtual_cursor_update(0,24+(int)lane*82,97,0);
+   memcpy(live_pixels,screen,sizeof(live_pixels));
+   ui_draw(&live,&trial,2,13,0,0,1,"GARDEN");
+   assert(!memcmp(live_pixels,screen,sizeof(live_pixels)));
+   ui_save_warning();
+   memcpy(live_pixels,screen,sizeof(live_pixels));
+   trial.progress=71;ui_garden_live(&trial);
+   assert(!memcmp(live_pixels+176*256,screen+176*256,16*256*sizeof(uint16_t)));
+   /* A changed target requires full paint, not a stale-bar update. */
+   memcpy(live_pixels,screen,sizeof(live_pixels));
+   trial.target=(uint8_t)((lane+1u)%3u);ui_garden_live(&trial);
+   assert(!memcmp(live_pixels,screen,sizeof(live_pixels)));
+   verify_coverage();
+  }
+  ui_draw(&live,&trial,0,0,0,0,1,"NURSERY");
+  memcpy(live_pixels,screen,sizeof(live_pixels));
+  trial.progress=20;ui_garden_live(&trial);
+  assert(!memcmp(live_pixels,screen,sizeof(live_pixels)));
  }
  /* Incremental Diaper Dash must match a full native bitmap repaint
   * pixel-for-pixel, including an invalid drag release and clipped edges. */

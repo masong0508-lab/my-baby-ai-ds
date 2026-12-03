@@ -859,6 +859,7 @@ int main(void){
     int old_beat_slot=game_arcade_beat_slot(&arc);
     int old_timing_ready=game_arcade_rattle_ready(&arc)||game_arcade_nap_ready(&arc);
     unsigned old_round=arc.round,old_mistakes=arc.mistakes,old_phase=arc.phase;
+    unsigned old_target=arc.target;
     if(arc.id==0||arc.id==9){
      int steer=0;
      if(!vpen.enabled && (held&KEY_LEFT))steer=-1;
@@ -933,8 +934,10 @@ int main(void){
       int pen_down=vpen.enabled?((held&KEY_A)!=0):pen_ready;
       int pen_x=vpen.enabled?vpen.x:touch.px;
       int pen_y=vpen.enabled?vpen.y:touch.py;
-      if(game_arcade_garden_touch(run,&arc,pen_down,pen_x,pen_y))
-       dirty=1;
+      /* The input engine retains its original repaint hint for older
+       * callers. Here the water strip has its own live drawing path;
+       * round/target and result changes are handled below. */
+      (void)game_arcade_garden_touch(run,&arc,pen_down,pen_x,pen_y);
       if(!vpen.enabled){
        if(down&KEY_LEFT)direction=0;
        else if(down&KEY_DOWN)direction=1;
@@ -971,7 +974,8 @@ int main(void){
      if(tap&&touch.py>=176){leave_game();dirty=1;}
      else{
       if(direction>=0&&arc.active){
-       game_arcade_input(run,&arc,direction);dirty=1;
+       game_arcade_input(run,&arc,direction);
+       if(arc.id!=13)dirty=1; /* Garden partial watering is incremental. */
       }
       if(arc.active)game_arcade_tick(run,&arc);
      }
@@ -980,6 +984,7 @@ int main(void){
      * same tick that changes their rules. Static cabinets otherwise
      * wait up to 60 frames for their throttled timer repaint. */
     if(arc.round!=old_round||arc.mistakes!=old_mistakes||arc.phase!=old_phase||
+       (arc.id==13&&arc.target!=old_target)||
        old_timing_ready!=(game_arcade_rattle_ready(&arc)||game_arcade_nap_ready(&arc)))
      dirty=1;
     /* Observe once AFTER all input/timer work and BEFORE leaving a
@@ -1395,6 +1400,7 @@ int main(void){
    if(arc.id==1)ui_diaper_live(&arc,
      !save_write_failed&&!learning_write_failed&&!observer_write_failed&&
      !voice_write_failed&&arcade_feedback_current(&arcade_feedback)==ARCADE_FEEDBACK_NONE);
+   else if(arc.id==13)ui_garden_live(&arc);
    ui_arcade_clock(&arc);
   }
   if(view==7)ui_touch_diag_update(world_vertex_count(),

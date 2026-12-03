@@ -721,7 +721,8 @@ int game_arcade_garden_touch(Game *s,Arcade *a,int touching,int x,int y){
  else if(x>=177&&x<243)lane=2;
  if(lane==a->target){
   garden_water(s,a,2);
-  /* Repaint at 8%-progress intervals, not each held-stylus frame.
+  /* Preserve the legacy 8% repaint hint. The DS live water-strip
+   * renderer can update each visible increment without a full paint.
    * Watering simulation still advances every frame. */
   return !a->active||(a->progress%8u)==0u;
  }

@@ -1618,8 +1618,7 @@ unsigned ui_arcade_redraw_period(const Arcade *a){
  case 0:case 3:case 6:case 7:case 8:case 9:case 11:return 3u;
  case 4:return 4u;
  case 2:return a->touch_active?4u:60u;
- case 13:return 60u; /* Garden's last partial progress needs refresh. */
- case 1:case 5:case 10:case 12:case 14:case 15:return 0u;
+ case 1:case 5:case 10:case 12:case 13:case 14:case 15:return 0u;
  default:return 4u;
  }
 }
@@ -2179,6 +2178,37 @@ static void audit_challenge(const Arcade *a){
  foot(PURPLE);
  fit(10,181,"MATCHING TOTALS? APPROVE OR FLAG",WHITE,40);
 }
+/* Track the last painted water-bar width, not the simulation's
+ * progress. Full paints reset the key before drawing a new target. */
+static int garden_live_target=-1,garden_live_width;
+static int garden_width(unsigned progress){
+ return (int)(progress>100u?52u:progress*52u/100u);
+}
+/* The existing sparkle overlaps the first six columns of the water
+ * bar. Update only exposed pixels, including when progress shrinks. */
+static void garden_span(int x,int y,int rows,int start,int end,int hidden,
+                        uint16_t color){
+ if(start<hidden)start=hidden;
+ if(end>start)solid(x+start,y,end-start,rows,color);
+}
+void ui_garden_live(const Arcade *a){
+ int next,start,end,x;
+ uint16_t color;
+ if(!pixels||!a||a->id!=13||garden_live_target<0||
+    a->target!=garden_live_target)return;
+ next=garden_width(a->progress);
+ if(next==garden_live_width)return;
+ start=next<garden_live_width?next:garden_live_width;
+ end=next>garden_live_width?next:garden_live_width;
+ color=next>garden_live_width?TEAL:GRAY;
+ garden_live_width=next;
+ if(end<=2)return; /* fully hidden beneath the sparkle */
+ cursor_erase();
+ x=20+82*garden_live_target;
+ garden_span(x,95,2,start,end,6,color);
+ garden_span(x,97,1,start,end,3,color);
+ garden_span(x,98,1,start,end,2,color);
+}
 static void garden_challenge(const Arcade *a){
  char text[40];int i;
  arcade_wall(SKY);
@@ -2194,7 +2224,9 @@ static void garden_challenge(const Arcade *a){
   sprite(x+20,108,2,spr_flower,13);
   if(i==a->target){
    solid(x+7,95,52,4,GRAY);
-   solid(x+7,95,(a->progress*52)/100,4,TEAL);
+   garden_live_target=i;
+   garden_live_width=garden_width(a->progress);
+   solid(x+7,95,garden_live_width,4,TEAL);
    sparkle(x+4,92,LEMON);
   }
   fit(x+27,162,i==0?"L":i==1?"D":"R",WHITE,1);
@@ -2710,6 +2742,7 @@ void ui_draw(const Game *s,const Arcade *a,int view,int selection,
  /* Full redraw intentionally invalidates old saved-under patches. */
  cursor_visible=0;
  diaper_live_valid=0;diaper_ghost_visible=0;
+ garden_live_target=-1;
  if(view==2&&a&&a->id<16)screen_accent=accents[a->id];
  else if(view==0)screen_accent=AQUA;
  else if(view==1)screen_accent=LEMON;

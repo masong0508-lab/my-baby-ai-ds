@@ -20,6 +20,9 @@ unsigned ui_arcade_redraw_period(const Arcade *a);
 /* Diaper Dash: redraw only changed wipe/drag/time pixels. Caller paints a
  * full view on entry, stage/score changes, or feedback/warning transitions. */
 void ui_diaper_live(const Arcade *a,int normal_footer);
+/* Garden: live partial progress only; full paints retain responsibility
+ * for target, round, mistakes, entry, feedback and warning changes. */
+void ui_garden_live(const Arcade *a);
 /* Higher-priority footer for a failed save; draw after arcade feedback.
  * Caller retains failure state until a successful write/load/new baby. */
 void ui_save_warning(void);
