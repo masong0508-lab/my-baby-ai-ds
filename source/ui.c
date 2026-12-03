@@ -191,6 +191,25 @@ static void solid(int x,int y,int rw,int rh,uint16_t color){
   if(a<x2)row[a]=color;
  }
 }
+/* Already bounds-checked doubled art run: write both rows without
+ * generic rectangle clipping. Odd starts retain halfword edges and
+ * aligned word stores in the middle. Both rows have the same alignment. */
+static inline void double_run(volatile uint16_t *dst,unsigned cells,uint16_t color){
+ volatile uint16_t *lower=dst+W;
+ if(((uintptr_t)dst&3u)==0u){
+  const uint32_t pair=(uint32_t)color|((uint32_t)color<<16);
+  volatile UiPixelPair *top=(volatile UiPixelPair *)dst;
+  volatile UiPixelPair *bottom=(volatile UiPixelPair *)lower;
+  for(unsigned i=0;i<cells;i++){top[i]=pair;bottom[i]=pair;}
+ }else{
+  const uint32_t pair=(uint32_t)color|((uint32_t)color<<16);
+  dst[0]=color;lower[0]=color;
+  volatile UiPixelPair *top=(volatile UiPixelPair *)(dst+1);
+  volatile UiPixelPair *bottom=(volatile UiPixelPair *)(lower+1);
+  for(unsigned i=0;i+1u<cells;i++){top[i]=pair;bottom[i]=pair;}
+  dst[cells*2u-1u]=color;lower[cells*2u-1u]=color;
+ }
+}
 static void outline(int x,int y,int width,int height,uint16_t color){
  solid(x,y,width,1,color);solid(x,y+height-1,width,1,color);
  solid(x,y,1,height,color);solid(x+width-1,y,1,height,color);
@@ -239,6 +258,7 @@ static void char_at(int x,int y,char value,uint16_t color,int scale){
   }
   return;
  }
+ const int doubled=pixels&&scale==2&&x>=0&&x<=W-10&&y>=0&&y<=H-14;
  for(j=0;j<7;j++){
   uint8_t row=bits[j];
   i=0;
@@ -247,7 +267,8 @@ static void char_at(int x,int y,char value,uint16_t color,int scale){
    if(!(row&(1u<<(4-i)))){i++;continue;}
    start=i++;
    while(i<5&&(row&(1u<<(4-i))))i++;
-   solid(x+start*scale,y+j*scale,(i-start)*scale,scale,color);
+   if(doubled)double_run(pixels+(unsigned)(y+j*2)*W+x+start*2,(unsigned)(i-start),color);
+   else solid(x+start*scale,y+j*scale,(i-start)*scale,scale,color);
   }
  }
 }
@@ -1365,6 +1386,9 @@ static void sprite(int x,int y,int scale,const char *const *rows,int count){
  if(scale<=0)return;
  for(yy=0;yy<count;yy++){
   const char *line=rows[yy];
+  int row_y=y+yy*scale;
+  int doubled=pixels&&scale==2&&x>=0&&x<W&&row_y>=0&&row_y<=H-2&&
+              strlen(line)<=(size_t)(W-x)/2u;
   xx=0;
   if(line[0]){
    uint16_t color=art_ink(line[0]);
@@ -1372,11 +1396,17 @@ static void sprite(int x,int y,int scale,const char *const *rows,int count){
    for(xx=1;line[xx];xx++){
     uint16_t next=art_ink(line[xx]);
     if(next!=color){
-     if(color)solid(x+start*scale,y+yy*scale,(xx-start)*scale,scale,color);
+     if(color){
+      if(doubled)double_run(pixels+(unsigned)row_y*W+x+start*2,(unsigned)(xx-start),color);
+      else solid(x+start*scale,y+yy*scale,(xx-start)*scale,scale,color);
+     }
      start=xx;color=next;
     }
    }
-   if(color)solid(x+start*scale,y+yy*scale,(xx-start)*scale,scale,color);
+   if(color){
+    if(doubled)double_run(pixels+(unsigned)row_y*W+x+start*2,(unsigned)(xx-start),color);
+    else solid(x+start*scale,y+yy*scale,(xx-start)*scale,scale,color);
+   }
   }
  }
 }
