@@ -1,0 +1,7 @@
+# Room backdrop overdraw — 2026-12-03
+
+Baseline: 4f41ab4c013d1be5a69fc207231ec12beadba746. Standard DS and BlocksDS: 11/11 jobs passed. The previous emulator report shows Nursery 59.8 average and Room 59.1 average, with a Room sampled low of 57.8.
+
+The Room screen previously filled all 38,144 pixels of its content band, then painted an opaque information panel and six clipped-corner capsules. The new backdrop fills only the 8,104 uncovered pixels (including capsule corners, margins and the shadow area). It eliminates 30,040 logical RGB555 pixel writes per Room repaint, without altering widget order, messages, lighting indicators, touch hitboxes, footer, camera, or animation. No added persistent memory, no skipped pixels and no change to staged DMA or scene timing. These are logical pixel-write counts, not bus-cycle or FPS measurements.
+
+Focused host C fixture used the original Room layout, shapes and glyphs with a counting pixel writer. The original blanket fill failed the 8,104-write budget; the partition passed 128 exact visible content/footer comparisons and passed ASan/UBSan with leak detection disabled locally. The existing repository UI test now checks the original content hashes for 32 selection/light/mute states and four messages, with poisoned prior pixels and normal coverage guards. The full repository cannot be cloned in this local environment (network DNS unavailable); exact-main CI must verify integrated code and all 11 jobs before release. Existing workflows and other game content are unchanged.

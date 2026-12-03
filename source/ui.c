@@ -819,6 +819,35 @@ static void options_screen(int state){
  fit(12,181,"B BACK",WHITE,7);
  fit(136,181,"X PREVIEW MOVE",MINT,16);
 }
+/* Paint the margins and the three-pixel clipped capsule corners only. */
+static void room_card_gap_band(int y,int height,int inset){
+ solid(0,y,8+inset,height,LILAC);
+ solid(124-inset,y,8+2*inset,height,LILAC);
+ solid(248-inset,y,8+inset,height,LILAC);
+}
+static void room_card_gaps(int y,int height){
+ room_card_gap_band(y,3,3);
+ room_card_gap_band(y+3,height-6,0);
+ room_card_gap_band(y+height-3,3,3);
+}
+/* The information panel covers its whole rectangle; the six capsules
+ * cover their interiors but leave clipped corners. Paint those gaps
+ * before the original widgets, including the background under shadows.
+ * This is still a complete staged repaint from arbitrary old pixels:
+ * 8,104 backdrop pixels rather than 38,144, with no new buffers.
+ * Keep the fixed layout below and this partition in sync. */
+static void room_backdrop(void){
+ solid(0,27,256,4,LILAC);
+ solid(0,31,8,41,LILAC);
+ solid(248,31,8,41,LILAC);
+ solid(0,72,256,5,LILAC);
+ room_card_gaps(77,38);
+ solid(0,115,256,7,LILAC);
+ room_card_gaps(122,38);
+ solid(0,160,256,3,LILAC);
+ room_card_gaps(163,12);
+ solid(0,175,256,1,LILAC);
+}
 static void room_screen(const Game *s,int state,const char *message){
  int selected=state&3;
  int day=(state&8)!=0,lamp=(state&16)!=0;
@@ -831,7 +860,7 @@ static void room_screen(const Game *s,int state,const char *message){
  (void)s;
  capsule(68,5,64,16,MINT,TEAL);
  fit(76,10,"OPTIONS",INK,7);
- solid(0,27,256,149,LILAC);
+ room_backdrop();
  panel(8,31,240,41,WHITE,PURPLE);
  fit(18,36,"A LITTLE ROOM WITH BIG SECRETS",PURPLE,36);
  solid(18,46,220,1,PINK);

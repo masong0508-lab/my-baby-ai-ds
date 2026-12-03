@@ -1040,6 +1040,33 @@ int main(void){
    verify_coverage();lit=fingerprint();
    assert(quiet!=day&&quiet!=lit);
   }
+  /* Exact content/foot pixels from the original blanket-background
+   * renderer at 4f41ab4c. Exercise all 32 lighting/selection/mute
+   * states and four messages on a deliberately poisoned bitmap.
+   * Removing too much backdrop would leave holes or old screen pixels. */
+  {
+   static const char *const messages[]={0,"ROOM TOUR",
+    "QUIET: +8 ENERGY -3 CHAOS -1 GLITCH","ROOM AUDIO MUTED."};
+   static const uint32_t expected[]={0x5408b105u,0x935c7e75u,
+                                    0x437d9615u,0x333edfc5u};
+   for(unsigned m=0;m<sizeof(messages)/sizeof(messages[0]);m++){
+    uint32_t hash=2166136261u;
+    for(unsigned mask=0;mask<32u;mask++){
+     int state=(int)((mask&3u)|((mask&28u)<<1));
+     for(unsigned j=0;j<256u*192u;j++)
+      screen[j]=(uint16_t)((j*73u+mask*997u+m*503u)&0x7fffu);
+     ui_draw(&g,&a,10,state,0,0,(int)(mask&1u),messages[m]);
+     verify_coverage();
+     for(unsigned j=27u*256u;j<192u*256u;j++){
+      hash^=screen[j];hash*=16777619u;
+     }
+    }
+    if(hash!=expected[m])
+     fprintf(stderr,"Room baseline fixture %u: got %08lx expected %08lx\n",
+             m,(unsigned long)hash,(unsigned long)expected[m]);
+    assert(hash==expected[m]);
+   }
+  }
   ui_draw(&g,&a,0,0,0,0,1,"BACK IN THE NURSERY");
   verify_coverage();
  }
