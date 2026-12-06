@@ -927,6 +927,34 @@ int main(void){
  assert(!ui_room_entry_touch(120,40));
  assert(!ui_room_entry_touch(243,40));
  assert(ui_room_touch(96,12)==10); /* visible options entry */
+ assert(ui_room_touch(198,33)==11&&ui_room_touch(243,44)==11);
+ assert(ui_room_touch(197,39)==-1&&ui_room_touch(244,39)==-1);
+ assert(ui_room_touch(220,32)==-1&&ui_room_touch(220,45)==-1);
+ {
+  ToyMatch match;Game live=g;
+  assert(toy_match_start(&live,&match,1234u));
+  for(int toy=0;toy<4;toy++){
+   int x=toy&1?132:8,y=toy&2?130:84;
+   assert(ui_match_touch(x,y)==toy&&ui_match_touch(x+115,y+40)==toy);
+   match.notes[0]=(uint8_t)toy;match.index=0;
+   ui_match_draw(&live,&match,1);verify_coverage();
+   verify_text(12,7,"TOY MATCH",9,TEST_RGB(31,31,31),2);
+   assert(screen[(y+34)*256+x+55]==TEST_RGB(31,28,13));
+  }
+  assert(ui_match_touch(124,100)==-1&&ui_match_touch(128,150)==-1);
+  assert(ui_match_touch(40,125)==-1&&ui_match_touch(8,171)==-1);
+  assert(ui_match_touch(0,176)==4&&ui_match_touch(255,191)==4);
+  assert(ui_match_touch(-1,100)==-1&&ui_match_touch(256,100)==-1);
+  match.phase=MATCH_INPUT;match.index=1;
+  ui_match_draw(&live,&match,1);verify_coverage();
+  verify_text(18,50,"REPEAT THE PATTERN",18,TEST_RGB(8,7,12),1);
+  match.phase=MATCH_WON;match.round=4;
+  ui_match_draw(&live,&match,1);verify_coverage();
+  verify_text(18,50,"ALL FOUR PATTERNS MATCHED!",26,TEST_RGB(8,7,12),1);
+  match.phase=MATCH_LOST;
+  ui_match_draw(&live,&match,1);verify_coverage();
+  verify_text(18,66,"NO CARE COST OR REWARD.",23,TEST_RGB(17,13,19),1);
+ }
  assert(ui_room_touch(67,12)==-1&&ui_room_touch(132,12)==-1);
  for(int row=0;row<4;row++){
   assert(ui_options_touch(20,45+row*30)==row);
@@ -1057,8 +1085,15 @@ int main(void){
       screen[j]=(uint16_t)((j*73u+mask*997u+m*503u)&0x7fffu);
      ui_draw(&g,&a,10,state,0,0,(int)(mask&1u),messages[m]);
      verify_coverage();
+     verify_text(206,35,"MATCH",5,TEST_RGB(8,7,12),1);
      for(unsigned j=27u*256u;j<192u*256u;j++){
-      hash^=screen[j];hash*=16777619u;
+      /* Restore only the formerly white area occupied by the new button.
+       * The entire old layout outside this exact rectangle is still
+       * compared with its original golden content hash. */
+      unsigned x=j%256u,y=j/256u;
+      uint16_t pixel=x>=198u&&x<244u&&y>=33u&&y<45u?
+                     TEST_RGB(31,31,31):screen[j];
+      hash^=pixel;hash*=16777619u;
      }
     }
     if(hash!=expected[m])

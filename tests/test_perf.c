@@ -16,7 +16,8 @@ int main(void){
  assert(!perf_current(&p));
  assert(perf_scene(0,0)==0u&&perf_scene(14,0)==14u);
  assert(perf_scene(2,0)==16u&&perf_scene(2,15)==31u);
- assert(perf_scene(2,16)==PERF_INACTIVE&&perf_scene(17,0)==PERF_INACTIVE);
+ assert(perf_scene(2,16)==PERF_INACTIVE&&perf_scene(18,0)==PERF_INACTIVE);
+ assert(perf_scene(17,0)==PERF_MATCH_SCENE);
  assert(perf_scene(16,0)==32u);
  assert(perf_scene(15,0)==15u);
  assert(perf_frame(&p,now,0));
@@ -48,6 +49,10 @@ int main(void){
  assert(s&&s->current10==600&&s->total_frames==60u);
  assert(perf_frame(&p,now,0));
  assert(perf_current(&p)->average10==350);
+ assert(perf_frame(&p,now,PERF_MATCH_SCENE));
+ now=sample(&p,now,PERF_MATCH_SCENE,59u);
+ assert(perf_current(&p)->average10==590u);
+ assert(p.scenes[0].average10==350u&&p.scenes[32].average10==600u);
  assert(!perf_frame(NULL,now,0));
  perf_init(NULL);
  puts("PASS: per-scene submitted FPS, independent arcade samples, rollover, min/max and weighted average");

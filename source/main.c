@@ -66,6 +66,7 @@ static void ui_stage_present(void){
 static int options_selected,idle_motion=1;
 static unsigned options_preview; /* Next care gesture, never saved. */
 static NurseryPeek peek;
+static ToyMatch toy_match;
 static ArcadeFeedback arcade_feedback;
 static uint8_t save_write_failed;
 static uint8_t learning_write_failed;
@@ -126,6 +127,7 @@ static void reset_care_motion(void){
 static void reset_care_session(void){
  game_arcade_session_reset(&arcade_session);
  memset(&peek,0,sizeof(peek));
+ memset(&toy_match,0,sizeof(toy_match));
  mic_input_stop();voice_mode=0;voice_match=-1;voice_slot=-1;
  voice_forget_armed=0;voice_profile_present=0;
  voice_profile_reset(&voice_profile);voice_capture_reset(&voice_capture);
@@ -452,6 +454,49 @@ static void room_lullaby(uint32_t frame){
 /* Peekaboo awards one genuine social play event only on completion.
  * Timed misses, cancellation, and result acknowledgments never train
  * the baby or spend currency. */
+/* Second free nursery activity. Each visible cue gets an existing
+ * original PSG note; no additional sample bank or timing loop. */
+static void room_match_cue(void){
+ int cue=toy_match_cue(&toy_match);
+ if(cue>=0)sfx_play((SfxCue)(SFX_BEAT_BOOM+cue));
+}
+static void room_match_begin(uint32_t frame){
+ if(!toy_match_start(&baby,&toy_match,frame)){
+  message=baby.hunger>=70u?"FEED ME BEFORE PLAYING.":
+          baby.energy<25u?"I NEED A NAP BEFORE PLAYING.":
+          "LET'S CALM DOWN BEFORE PLAYING.";
+  return;
+ }
+ reset_care_motion();view=17;room_match_cue();
+}
+static int room_match_step(uint32_t frame,int picked){
+ if(toy_match.phase==MATCH_SHOW||toy_match.phase==MATCH_GAP){
+  if(!toy_match_tick(&toy_match))return 0;
+  room_match_cue();return 1;
+ }
+ if(toy_match.phase!=MATCH_INPUT||picked<0||picked>=4)return 0;
+ Game before=baby;
+ int event=toy_match_pick(&baby,&toy_match,picked);
+ if(event==MATCH_SUCCESS){
+  WorldBabyPose from=world_baby_pose(&before,frame,pose,pose_age,
+                                     pose?&care_motion:0);
+  (void)dialogue_contextual_reply(&memories,&baby,PLAY,"WE MATCHED ALL THE TOYS!");
+  conversation_record_care(&conversation,&before,&baby,PLAY);
+  (void)observer_record_care(&shelter,&observer,&before,&baby,PLAY);
+  pose=WORLD_BABY_CHEER;pose_age=0;
+  world_baby_motion_start(&care_motion,from,&baby,frame,pose);
+  sfx_play(SFX_ARCADE_WIN);
+  snprintf(room_feedback,sizeof(room_feedback),"TOY MATCH: +%u MOOD -%u CHAOS",
+           (unsigned)baby.mood-(unsigned)before.mood,
+           (unsigned)before.chaos-(unsigned)baby.chaos);
+  message=room_feedback;(void)persist();
+ }else if(event==MATCH_FAILURE){
+  observer_pose(WORLD_BABY_REGROUP,frame);
+  sfx_play(SFX_ARCADE_LOSS);message="LET'S TRY TOY MATCH AGAIN.";
+ }else if(event==MATCH_ROUND||event==MATCH_MISS)room_match_cue();
+ else if(event==MATCH_CORRECT)sfx_play((SfxCue)(SFX_BEAT_BOOM+picked));
+ return event!=MATCH_IGNORED;
+}
 static void room_peek_begin(void){
  if(!game_peek_start(&baby,&peek)){
   message=baby.hunger>=70u?"FEED ME BEFORE PLAYING.":
@@ -1178,7 +1223,10 @@ int main(void){
    }
   }else if(view==10){
    int picked=-1;
-   if((down&KEY_L)||(tap&&ui_room_touch(touch.px,touch.py)==10)){
+   if(((down&KEY_X)&&(held&KEY_R))||((down&KEY_R)&&(held&KEY_X))||
+      (tap&&ui_room_touch(touch.px,touch.py)==11)){
+    room_match_begin(frame);dirty=1;
+   }else if((down&KEY_L)||(tap&&ui_room_touch(touch.px,touch.py)==10)){
     view=16;options_selected=0;dirty=1;
    }else if(down&KEY_X){
     save_live_baby();dirty=1;
@@ -1277,6 +1325,21 @@ int main(void){
     peek.phase=PEEK_IDLE;
     view=10;dirty=1;
    }else if(room_peek_step(frame,pressed))dirty=1;
+  }else if(view==17){
+   int picked=tap?ui_match_touch(touch.px,touch.py):-1;
+   int result=toy_match.phase==MATCH_WON||toy_match.phase==MATCH_LOST;
+   if((down&(KEY_B|KEY_START))||picked==4||(result&&(down&KEY_A))){
+    if(!result)message="TOY MATCH CANCELLED.";
+    toy_match.phase=MATCH_IDLE;view=10;dirty=1;
+   }else{
+    if(!vpen.enabled){
+     if(down&KEY_LEFT)picked=0;
+     else if(down&KEY_UP)picked=1;
+     else if(down&KEY_DOWN)picked=2;
+     else if(down&KEY_RIGHT)picked=3;
+    }
+    if(room_match_step(frame,picked))dirty=1;
+   }
   }
   /* Delay the lightweight top portrait until AFTER the bottom title has
    * been visible for 16 frames. It keeps boot safe on older DS emulators. */
@@ -1331,7 +1394,7 @@ int main(void){
      world_draw_secret(&baby,EGG_SCARE_FRAME+PEEK_SCARE_TICKS-peek.ticks,&rag);
    }else if(view==14&&peek.phase==PEEK_WAIT)
     world_draw_care(&baby,frame,NAP+1,24u);
-   else if(view==0||view==10||view==11||view==12||view==13||view==16)
+   else if(view==0||view==10||view==11||view==12||view==13||view==16||view==17)
     world_draw_nursery(&baby,frame,pose,pose_age,
                        room_focus,room_previous,room_camera_age,
                        room_daylight,room_lamp,room_prop_age,
@@ -1352,7 +1415,8 @@ int main(void){
     unsigned mode=arcade_guide_paused?arc.practice:arcade_practice_mode;
     ui_arcade_guide_draw(&baby,(unsigned)selected,arcade_guide_paused,(int)mode,storage_ok);
     ui_arcade_record_draw(game_arcade_session_best(&arcade_session,(unsigned)selected,mode));
-   }else if(view==14)ui_peek_draw(&baby,&peek,storage_ok);
+   }else if(view==17)ui_match_draw(&baby,&toy_match,storage_ok);
+   else if(view==14)ui_peek_draw(&baby,&peek,storage_ok);
    else if(view==13)ui_mic_draw(&baby,storage_ok,voice_word,
        voice_mode?voice_capture.state==VOICE_CALIBRATE?
          "MEASURING ROOM NOISE...":voice_capture.state==VOICE_WAIT?

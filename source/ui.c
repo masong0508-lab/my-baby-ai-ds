@@ -884,6 +884,8 @@ static void room_screen(const Game *s,int state,const char *message){
  room_backdrop();
  panel(8,31,240,41,WHITE,PURPLE);
  fit(18,36,"A LITTLE ROOM WITH BIG SECRETS",PURPLE,36);
+ capsule(198,33,46,12,LEMON,TEAL);
+ fit(206,35,"MATCH",INK,5);
  solid(18,46,220,1,PINK);
  fit(18,50,name[selected],INK,10);
  fit(85,50,selected==0?(day?"DAYLIGHT":"MOONLIGHT"):
@@ -1409,6 +1411,48 @@ static void sprite(int x,int y,int scale,const char *const *rows,int count){
    }
   }
  }
+}
+/* Four illustrated and labelled choices. Stable cues and untimed
+ * input require no periodic bitmap repaint or extra framebuffer. */
+void ui_match_draw(const Game *s,const ToyMatch *m,int can_save){
+ static const char *const names[]={"BOTTLE","RATTLE","SOCK","BLOCKS"};
+ static const char *const keys[]={"D-PAD L","D-PAD U","D-PAD D","D-PAD R"};
+ char line[40];
+ if(!pixels||!s||!m)return;
+ cursor_visible=0;screen_accent=MINT;
+ header("TOY MATCH",s,can_save);
+ solid(0,27,W,149,LILAC);
+ panel(8,31,240,48,WHITE,PURPLE);
+ unsigned round=m->round<MATCH_ROUNDS?m->round+1u:MATCH_ROUNDS;
+ snprintf(line,sizeof(line),"ROUND %u/4   MISSES %u/2",round,(unsigned)m->misses);
+ fit(18,36,line,PURPLE,35);
+ const char *status=m->phase==MATCH_WON?"ALL FOUR PATTERNS MATCHED!":
+  m->phase==MATCH_LOST?"LET'S TRY AGAIN.":
+  m->phase==MATCH_INPUT?"REPEAT THE PATTERN":
+  m->phase==MATCH_GAP?"REMEMBER THE ORDER":"WATCH THE TOYS";
+ fit(18,50,status,INK,35);
+ unsigned length=toy_match_length(m);
+ if(m->phase==MATCH_WON)fit(18,66,"MOOD UP / CHAOS DOWN",TEAL,35);
+ else if(m->phase==MATCH_LOST)fit(18,66,"NO CARE COST OR REWARD.",MUTED,35);
+ else for(unsigned i=0;i<length;i++)
+  capsule(18+(int)i*43,65,37,10,
+   m->phase==MATCH_INPUT&&i<m->index?MINT:GRAY,TEAL);
+ int cue=toy_match_cue(m);
+ for(int i=0;i<4;i++){
+  int x=(i&1)?132:8,y=(i&2)?130:84;
+  capsule(x,y,116,41,i==cue?LEMON:WHITE,i==cue?GOLD:TEAL);
+  switch(i){
+  case 0:sprite(x+8,y+3,2,spr_bottle,18);break;
+  case 1:sprite(x+8,y+4,2,spr_rattle,17);break;
+  case 2:sprite(x+9,y+7,2,spr_sock,13);break;
+  default:sprite(x+9,y+11,2,spr_stack,9);break;
+  }
+  fit(x+44,y+10,names[i],PURPLE,10);
+  fit(x+44,y+24,keys[i],INK,10);
+ }
+ foot(PURPLE);
+ fit(12,181,"B / TAP BACK",WHITE,13);
+ fit(111,181,"FREE - R+X IN ROOM",MINT,24);
 }
 /* Reuse the game's existing ROM-native thumbnails instead of another
  * sprite sheet, decoder or new VRAM allocation. Actual mini-game objects
@@ -2846,6 +2890,7 @@ int ui_options_touch(int x,int y){
 int ui_room_touch(int x,int y){
  if(x<0||x>=256||y<0||y>=192)return -1;
  if(x>=68&&x<132&&y>=5&&y<21)return 10; /* OPTIONS */
+ if(x>=198&&x<244&&y>=33&&y<45)return 11; /* MATCH */
  if(x>=198&&x<244&&y>=49&&y<63)return 7; /* SAVE */
  if(y>=176){
   /* Footer labels are ACTUAL touch buttons (not invisible instructions).
@@ -2857,6 +2902,15 @@ int ui_room_touch(int x,int y){
  if(y>=77&&y<115)return x>=8&&x<124?0:x>=132&&x<248?1:-1;
  if(y>=122&&y<161)return x>=8&&x<124?2:x>=132&&x<248?3:-1;
  if(y>=163&&y<175)return x>=8&&x<124?8:x>=132&&x<248?9:-1;
+ return -1;
+}
+int ui_match_touch(int x,int y){
+ if(x<0||x>=W||y<0||y>=H)return -1;
+ if(y>=176)return 4;
+ int col=x>=8&&x<124?0:x>=132&&x<248?1:-1;
+ if(col<0)return -1;
+ if(y>=84&&y<125)return col;
+ if(y>=130&&y<171)return col+2;
  return -1;
 }
 int ui_peek_touch(int x,int y){

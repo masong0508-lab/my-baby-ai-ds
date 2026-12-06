@@ -2,6 +2,7 @@
 #define MBAI_UI_H
 #include <stdint.h>
 #include "game.h"
+#include "toy_match.h"
 #include "arcade_feedback.h"
 #include "perf.h"
 /* Bottom-screen native bitmap UI: no heap, no asset files, no extra framebuffer. */
@@ -74,10 +75,13 @@ void ui_mic_draw(const Game *s,int can_save,const char *label,
 int ui_room_entry_touch(int x,int y);
 /* Options: four settings (0..3), BACK (4), preview gesture (5), inert -1. */
 int ui_options_touch(int x,int y);
-int ui_room_touch(int x,int y); /* 0 window, 1 lamp, 2 teddy, 3 crib, 4 back, 5 sound, 6 use, 7 save, 8 lullaby, 9 peekaboo, 10 options */
+int ui_room_touch(int x,int y); /* 0 window, 1 lamp, 2 teddy, 3 crib, 4 back, 5 sound, 6 use, 7 save, 8 lullaby, 9 peekaboo, 10 options, 11 toy match */
 /* Nursery timing game: action=1, back=2, blank=0. */
 int ui_peek_touch(int x,int y);
 void ui_peek_draw(const Game *s,const NurseryPeek *p,int can_save);
+/* Toy Match: 0..3 toy cards, 4 return, -1 inert. */
+int ui_match_touch(int x,int y);
+void ui_match_draw(const Game *s,const ToyMatch *m,int can_save);
 int ui_prank_entry_touch(int x,int y);
 int ui_roughhouse_touch(int x,int y); /* 1 slap, 2 kick, 3 back */
 /* Film: 1 skip, 2 pause/resume, 3 next act. The readout is tappable. */

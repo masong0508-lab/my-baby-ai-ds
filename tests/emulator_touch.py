@@ -324,6 +324,65 @@ def test_actual_game(path: Path, output: Path) -> dict:
     assert room_opened > 500, (
         f"Room button did not open an interactive prop screen ({room_opened})"
     )
+    # New free activity: watch two visible cues and repeat them through
+    # real stylus and D-pad input; cancel before any care reward.
+    stylus_tap(emu, 221, 39)
+    match_frame = picture(emu, output, "game_toy_match_first_cue")
+    assert read_text(match_frame, 12, 199, scale=2, max_chars=9, ink="white") == "TOY MATCH"
+    cues = []
+    last_cue = -1
+    for _ in range(100):
+        match_frame = emu.screenshot().convert("RGB")
+        if read_text(match_frame, 18, 192 + 50, max_chars=18, ink="ink") == "REPEAT THE PATTERN":
+            break
+        highlighted = []
+        for toy in range(4):
+            x = 132 if toy & 1 else 8
+            y = 130 if toy & 2 else 84
+            pixel = match_frame.getpixel((x + 55, 192 + y + 34))
+            if tuple(v >> 3 for v in pixel[:3]) == (31, 28, 13):
+                highlighted.append(toy)
+        assert len(highlighted) <= 1, highlighted
+        cue = highlighted[0] if highlighted else -1
+        if cue >= 0 and cue != last_cue:
+            cues.append(cue)
+        last_cue = cue
+        frames(emu, 3)
+    assert len(cues) == 2 and cues[0] != cues[1], cues
+    assert read_text(match_frame, 18, 192 + 50, max_chars=18, ink="ink") == "REPEAT THE PATTERN"
+    picture(emu, output, "game_toy_match_repeat")
+    # Measure the actual independent view without racing the cue timer.
+    emu.input.keypad_add_key(keymask(Keys.KEY_R))
+    emu.input.keypad_add_key(keymask(Keys.KEY_SELECT))
+    frames(emu, 8)
+    emu.input.keypad_rm_key(keymask(Keys.KEY_SELECT))
+    emu.input.keypad_rm_key(keymask(Keys.KEY_R))
+    frames(emu, 150)
+    match_perf = picture(emu, output, "fps_toy_match")
+    row = read_text(match_perf, 3, 192, max_chars=42, ink="mint").split()
+    assert len(row) == 8 and row[::2] == ["FPS", "AVG", "LOW", "MAX"], row
+    current, average, low, high = map(float, row[1::2])
+    assert 0 < low <= current <= high <= 70 and low <= average <= high
+    match_fps = {"current": current, "average": average, "low": low, "high": high}
+    emu.input.keypad_add_key(keymask(Keys.KEY_R))
+    emu.input.keypad_add_key(keymask(Keys.KEY_SELECT))
+    frames(emu, 8)
+    emu.input.keypad_rm_key(keymask(Keys.KEY_SELECT))
+    emu.input.keypad_rm_key(keymask(Keys.KEY_R))
+    frames(emu, 8)
+    first = cues[0]
+    stylus_tap(emu, 190 if first & 1 else 65, 150 if first & 2 else 105)
+    second_key = (Keys.KEY_LEFT, Keys.KEY_UP, Keys.KEY_DOWN, Keys.KEY_RIGHT)[cues[1]]
+    emu.input.keypad_add_key(keymask(second_key))
+    frames(emu, 8)
+    emu.input.keypad_rm_key(keymask(second_key))
+    frames(emu, 8)
+    next_round = picture(emu, output, "game_toy_match_round_two")
+    assert read_text(next_round, 18, 192 + 36, max_chars=9, ink="purple") == "ROUND 2/4"
+    stylus_tap(emu, 64, 183)
+    match_return = picture(emu, output, "game_toy_match_return_room")
+    assert read_text(match_return, 12, 199, scale=2, max_chars=4, ink="white") == "ROOM"
+    assert read_text(match_return, 214, 192 + 10, max_chars=5, ink="ink") == read_text(room_night, 214, 192 + 10, max_chars=5, ink="ink")
     # The in-room SAVE button persists the CURRENT baby rather than
     # loading an earlier save or leaving this nursery scene.
     stylus_tap(emu, 220, 55)
@@ -1133,7 +1192,7 @@ def test_actual_game(path: Path, output: Path) -> dict:
             json.dumps({"metric": "submitted frames per emulated DS second",
                         "scenes": fps}, indent=2) + "\n", encoding="utf-8")
 
-    fps = {}
+    fps = {"toy_match": match_fps}
     def measure_fps(name, expected_title):
         frames(emu, 150)
         img = picture(emu, output, "fps_" + name)
