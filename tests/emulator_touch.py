@@ -379,6 +379,46 @@ def test_actual_game(path: Path, output: Path) -> dict:
     frames(emu, 8)
     next_round = picture(emu, output, "game_toy_match_round_two")
     assert read_text(next_round, 18, 192 + 36, max_chars=9, ink="purple") == "ROUND 2/4"
+    # A native mode tap restarts for free. The physical X key selects
+    # Reverse; repeat the demonstrated pair in the opposite order.
+    stylus_tap(emu, 202, 39)
+    echo = picture(emu, output, "game_toy_match_echo")
+    assert read_text(echo, 170, 192+36, max_chars=6, ink="ink") == "X ECHO"
+    assert read_text(echo, 18, 192+36, max_chars=9, ink="purple") == "ROUND 1/4"
+    emu.input.keypad_add_key(keymask(Keys.KEY_X))
+    frames(emu, 8)
+    emu.input.keypad_rm_key(keymask(Keys.KEY_X))
+    frames(emu, 8)
+    reverse = picture(emu, output, "game_toy_match_reverse")
+    assert read_text(reverse, 170, 192+36, max_chars=9, ink="ink") == "X REVERSE"
+    reverse_cues = []
+    last = -1
+    for _ in range(100):
+        reverse = emu.screenshot().convert("RGB")
+        if read_text(reverse, 18, 192+50, max_chars=19, ink="ink") == "REVERSE THE PATTERN":
+            break
+        lit = []
+        for toy in range(4):
+            x = 132 if toy & 1 else 8
+            y = 130 if toy & 2 else 84
+            if tuple(v >> 3 for v in reverse.getpixel((x+55, 192+y+34))[:3]) == (31, 28, 13):
+                lit.append(toy)
+        assert len(lit) <= 1, lit
+        cue = lit[0] if lit else -1
+        if cue >= 0 and cue != last:
+            reverse_cues.append(cue)
+        last = cue
+        frames(emu, 3)
+    assert len(reverse_cues) == 2 and reverse_cues[0] != reverse_cues[1], reverse_cues
+    assert read_text(reverse, 18, 192+50, max_chars=19, ink="ink") == "REVERSE THE PATTERN"
+    for toy in reversed(reverse_cues):
+        stylus_tap(emu, 190 if toy & 1 else 65, 150 if toy & 2 else 105)
+    reverse_two = picture(emu, output, "game_toy_match_reverse_round_two")
+    assert read_text(reverse_two, 18, 192+36, max_chars=9, ink="purple") == "ROUND 2/4"
+    stylus_tap(emu, 202, 39)
+    sprint = picture(emu, output, "game_toy_match_sprint")
+    assert read_text(sprint, 170, 192+36, max_chars=8, ink="ink") == "X SPRINT"
+    assert read_text(sprint, 18, 192+36, max_chars=9, ink="purple") == "ROUND 1/4"
     stylus_tap(emu, 64, 183)
     match_return = picture(emu, output, "game_toy_match_return_room")
     assert read_text(match_return, 12, 199, scale=2, max_chars=4, ink="white") == "ROOM"

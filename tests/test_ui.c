@@ -954,6 +954,26 @@ int main(void){
   match.phase=MATCH_LOST;
   ui_match_draw(&live,&match,1);verify_coverage();
   verify_text(18,66,"NO CARE COST OR REWARD.",23,TEST_RGB(17,13,19),1);
+  verify_text(184,66,"Y AGAIN",7,TEST_RGB(8,7,12),1);
+  assert(ui_match_touch(164,33)==5&&ui_match_touch(243,45)==5);
+  assert(ui_match_touch(163,36)==-1&&ui_match_touch(244,36)==-1);
+  assert(ui_match_touch(176,63)==6&&ui_match_touch(243,75)==6);
+  assert(ui_match_touch(175,66)==-1&&ui_match_touch(244,66)==-1);
+  static const char *const modes[]={"X CLASSIC","X ECHO","X REVERSE","X SPRINT"};
+  for(unsigned mode=0;mode<MATCH_MODE_COUNT;mode++){
+   assert(toy_match_start_mode(&live,&match,77u,mode));
+   match.round=3;match.phase=MATCH_INPUT;match.index=0;
+   ui_match_draw(&live,&match,1);verify_coverage();
+   verify_text(170,36,modes[mode],(int)strlen(modes[mode]),TEST_RGB(8,7,12),1);
+   if(mode==MATCH_MODE_REVERSE)
+    verify_text(18,50,"REVERSE THE PATTERN",19,TEST_RGB(8,7,12),1);
+   else verify_text(18,50,"REPEAT THE PATTERN",18,TEST_RGB(8,7,12),1);
+   if(mode==MATCH_MODE_SPRINT){
+    /* Six chips are on-screen, without widening the bitmap or covering the panel. */
+    for(unsigned n=0;n<6u;n++)
+     assert(screen[70u*256u+18u+n*36u+15u]==TEST_RGB(26,25,27));
+   }
+  }
  }
  assert(ui_room_touch(67,12)==-1&&ui_room_touch(132,12)==-1);
  for(int row=0;row<4;row++){

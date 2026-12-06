@@ -460,14 +460,19 @@ static void room_match_cue(void){
  int cue=toy_match_cue(&toy_match);
  if(cue>=0)sfx_play((SfxCue)(SFX_BEAT_BOOM+cue));
 }
-static void room_match_begin(uint32_t frame){
- if(!toy_match_start(&baby,&toy_match,frame)){
+static void room_match_begin_mode(uint32_t frame,unsigned mode){
+ if(!toy_match_start_mode(&baby,&toy_match,frame,mode)){
+  /* A replay after a successful run may now need care first. */
+  view=10;
   message=baby.hunger>=70u?"FEED ME BEFORE PLAYING.":
           baby.energy<25u?"I NEED A NAP BEFORE PLAYING.":
           "LET'S CALM DOWN BEFORE PLAYING.";
   return;
  }
- reset_care_motion();view=17;room_match_cue();
+ reset_care_motion();view=17;sfx_stop();room_match_cue();
+}
+static void room_match_begin(uint32_t frame){
+ room_match_begin_mode(frame,MATCH_MODE_CLASSIC);
 }
 static int room_match_step(uint32_t frame,int picked){
  if(toy_match.phase==MATCH_SHOW||toy_match.phase==MATCH_GAP){
@@ -1328,7 +1333,11 @@ int main(void){
   }else if(view==17){
    int picked=tap?ui_match_touch(touch.px,touch.py):-1;
    int result=toy_match.phase==MATCH_WON||toy_match.phase==MATCH_LOST;
-   if((down&(KEY_B|KEY_START))||picked==4||(result&&(down&KEY_A))){
+   if((down&KEY_X)||picked==5){
+    room_match_begin_mode(frame,((unsigned)toy_match.mode+1u)%MATCH_MODE_COUNT);dirty=1;
+   }else if(result&&((down&KEY_Y)||picked==6)){
+    room_match_begin_mode(frame,toy_match.mode);dirty=1;
+   }else if((down&(KEY_B|KEY_START))||picked==4||(result&&(down&KEY_A))){
     if(!result)message="TOY MATCH CANCELLED.";
     toy_match.phase=MATCH_IDLE;view=10;dirty=1;
    }else{

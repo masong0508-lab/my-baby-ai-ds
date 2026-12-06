@@ -79,7 +79,7 @@ int ui_room_touch(int x,int y); /* 0 window, 1 lamp, 2 teddy, 3 crib, 4 back, 5 
 /* Nursery timing game: action=1, back=2, blank=0. */
 int ui_peek_touch(int x,int y);
 void ui_peek_draw(const Game *s,const NurseryPeek *p,int can_save);
-/* Toy Match: 0..3 toy cards, 4 return, -1 inert. */
+/* Toy Match: 0..3 toy cards, 4 return, 5 cycle mode, 6 results replay, -1 inert. */
 int ui_match_touch(int x,int y);
 void ui_match_draw(const Game *s,const ToyMatch *m,int can_save);
 int ui_prank_entry_touch(int x,int y);

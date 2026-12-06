@@ -1417,6 +1417,7 @@ static void sprite(int x,int y,int scale,const char *const *rows,int count){
 void ui_match_draw(const Game *s,const ToyMatch *m,int can_save){
  static const char *const names[]={"BOTTLE","RATTLE","SOCK","BLOCKS"};
  static const char *const keys[]={"D-PAD L","D-PAD U","D-PAD D","D-PAD R"};
+ static const char *const modes[]={"X CLASSIC","X ECHO","X REVERSE","X SPRINT"};
  char line[40];
  if(!pixels||!s||!m)return;
  cursor_visible=0;screen_accent=MINT;
@@ -1425,18 +1426,28 @@ void ui_match_draw(const Game *s,const ToyMatch *m,int can_save){
  panel(8,31,240,48,WHITE,PURPLE);
  unsigned round=m->round<MATCH_ROUNDS?m->round+1u:MATCH_ROUNDS;
  snprintf(line,sizeof(line),"ROUND %u/4   MISSES %u/2",round,(unsigned)m->misses);
- fit(18,36,line,PURPLE,35);
+ fit(18,36,line,PURPLE,24);
+ unsigned mode=m->mode<MATCH_MODE_COUNT?m->mode:MATCH_MODE_CLASSIC;
+ capsule(164,33,80,13,MINT,TEAL);
+ fit(170,36,modes[mode],INK,12);
  const char *status=m->phase==MATCH_WON?"ALL FOUR PATTERNS MATCHED!":
   m->phase==MATCH_LOST?"LET'S TRY AGAIN.":
-  m->phase==MATCH_INPUT?"REPEAT THE PATTERN":
-  m->phase==MATCH_GAP?"REMEMBER THE ORDER":"WATCH THE TOYS";
+  m->phase==MATCH_INPUT?(mode==MATCH_MODE_REVERSE?"REVERSE THE PATTERN":"REPEAT THE PATTERN"):
+  m->phase==MATCH_GAP?"REMEMBER THE ORDER":
+  mode==MATCH_MODE_ECHO?"WATCH THE GROWING PATTERN":
+  mode==MATCH_MODE_REVERSE?"WATCH THEN REVERSE":
+  mode==MATCH_MODE_SPRINT?"WATCH THE QUICK PATTERN":"WATCH THE TOYS";
  fit(18,50,status,INK,35);
  unsigned length=toy_match_length(m);
  if(m->phase==MATCH_WON)fit(18,66,"MOOD UP / CHAOS DOWN",TEAL,35);
  else if(m->phase==MATCH_LOST)fit(18,66,"NO CARE COST OR REWARD.",MUTED,35);
  else for(unsigned i=0;i<length;i++)
-  capsule(18+(int)i*43,65,37,10,
+  capsule(18+(int)i*(length>5u?36:43),65,length>5u?31:37,10,
    m->phase==MATCH_INPUT&&i<m->index?MINT:GRAY,TEAL);
+ if(m->phase==MATCH_WON||m->phase==MATCH_LOST){
+  capsule(176,63,68,13,LEMON,GOLD);
+  fit(184,66,"Y AGAIN",INK,9);
+ }
  int cue=toy_match_cue(m);
  for(int i=0;i<4;i++){
   int x=(i&1)?132:8,y=(i&2)?130:84;
@@ -1452,7 +1463,7 @@ void ui_match_draw(const Game *s,const ToyMatch *m,int can_save){
  }
  foot(PURPLE);
  fit(12,181,"B / TAP BACK",WHITE,13);
- fit(111,181,"FREE - R+X IN ROOM",MINT,24);
+ fit(111,181,"X MODE - RESTART",MINT,24);
 }
 /* Reuse the game's existing ROM-native thumbnails instead of another
  * sprite sheet, decoder or new VRAM allocation. Actual mini-game objects
@@ -2907,6 +2918,8 @@ int ui_room_touch(int x,int y){
 int ui_match_touch(int x,int y){
  if(x<0||x>=W||y<0||y>=H)return -1;
  if(y>=176)return 4;
+ if(x>=164&&x<244&&y>=33&&y<46)return 5; /* mode */
+ if(x>=176&&x<244&&y>=63&&y<76)return 6; /* results replay; caller checks phase */
  int col=x>=8&&x<124?0:x>=132&&x<248?1:-1;
  if(col<0)return -1;
  if(y>=84&&y<125)return col;

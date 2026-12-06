@@ -23,6 +23,8 @@ python3 tests/test_nds_drastic_banner.py
 /tmp/my_baby_ai_core_test
 "${MBAI_HOST_CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -O2 ${MBAI_HOST_FLAGS:-} -Iinclude source/toy_match.c tests/test_toy_match.c -o /tmp/my_baby_ai_toy_match_test
 /tmp/my_baby_ai_toy_match_test
+"${MBAI_HOST_CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -O2 ${MBAI_HOST_FLAGS:-} -Iinclude source/toy_match.c tests/test_toy_match_modes.c -o /tmp/my_baby_ai_toy_match_modes_test
+/tmp/my_baby_ai_toy_match_modes_test
 "${MBAI_HOST_CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -O2 ${MBAI_HOST_FLAGS:-} -Iinclude source/game.c source/dialogue.c source/toy_match.c source/ui.c tests/test_ui.c -o /tmp/my_baby_ai_ui_test
 /tmp/my_baby_ai_ui_test
 # Exercise the actual private font/sprite raster paths and their clipping.
