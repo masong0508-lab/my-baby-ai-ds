@@ -250,12 +250,12 @@ int main(void){
   (void)game_care(&a,CHAT);
   assert(dialogue_intent(&a,CHAT)==5);
  }
- /* Eight distinct replies can all appear for an unchanged emotional
+ /* Sixteen distinct replies can all appear for an unchanged emotional
   * state; replaying identical saved RNG yields identical lines. This
   * detects both an unfilled response slot and accidental RNG changes. */
  {
   Game a,b;
-  const char *seen[8]={0};
+  const char *seen[16]={0};
   int count=0;
   game_init(&a);
   a.hunger=98;a.energy=30;a.mood=45;
@@ -269,11 +269,11 @@ int main(void){
    assert(strlen(line)>10&&strlen(line)<40);
    for(j=0;j<count;j++)if(strcmp(seen[j],line)==0){found=1;break;}
    if(!found){
-    assert(count<8);
+    assert(count<16);
     seen[count++]=line;
    }
   }
-  assert(count==8);
+  assert(count==16);
  }
  for(i=0;i<6;i++)printf("classifier class %d: %d observations\n",i,counts[i]);
  test_recent_care_memory();

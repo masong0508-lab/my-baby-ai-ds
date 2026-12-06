@@ -440,6 +440,7 @@ static void room_lullaby(uint32_t frame){
           "I'M ALREADY CALM AND HAPPY.";
   return;
  }
+ dialogue_memory_event(&memories,DIALOGUE_EVENT_LULLABY,baby.days);
  conversation_record_care(&conversation,&before,&baby,CHAT);
  (void)observer_record_care(&shelter,&observer,&before,&baby,CHAT);
  pose=WORLD_BABY_REGROUP;pose_age=0;
@@ -485,7 +486,12 @@ static int room_match_step(uint32_t frame,int picked){
  if(event==MATCH_SUCCESS){
   WorldBabyPose from=world_baby_pose(&before,frame,pose,pose_age,
                                      pose?&care_motion:0);
-  (void)dialogue_contextual_reply(&memories,&baby,PLAY,"WE MATCHED ALL THE TOYS!");
+  static const DialogueEvent match_memory[MATCH_MODE_COUNT]={
+   DIALOGUE_EVENT_MATCH_CLASSIC,DIALOGUE_EVENT_MATCH_ECHO,
+   DIALOGUE_EVENT_MATCH_REVERSE,DIALOGUE_EVENT_MATCH_SPRINT
+  };
+  /* One completed activity, not a generic PLAY plus a duplicate memory. */
+  dialogue_memory_event(&memories,match_memory[toy_match.mode],baby.days);
   conversation_record_care(&conversation,&before,&baby,PLAY);
   (void)observer_record_care(&shelter,&observer,&before,&baby,PLAY);
   pose=WORLD_BABY_CHEER;pose_age=0;
@@ -533,7 +539,7 @@ static int room_peek_step(uint32_t frame,int pressed){
  if(peek.phase==PEEK_WON){
   WorldBabyPose from=world_baby_pose(&before,frame,pose,pose_age,
                                      pose?&care_motion:0);
-  (void)dialogue_contextual_reply(&memories,&baby,PLAY,"PEEKABOO!");
+  dialogue_memory_event(&memories,DIALOGUE_EVENT_PEEKABOO,baby.days);
   conversation_record_care(&conversation,&before,&baby,PLAY);
   (void)observer_record_care(&shelter,&observer,&before,&baby,PLAY);
   pose=WORLD_BABY_CHEER;pose_age=0;

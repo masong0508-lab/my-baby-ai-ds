@@ -4,13 +4,13 @@
 /*
  * Compact, offline Q0-ish integer neural classifier. Hand-tuned fixed
  * weights, NOT a pretrained large language model. Six inputs -> 8 ReLU
- * neurons -> 6 output classes, with 8 original responses per class.
+ * neurons -> 6 output classes, with 16 original responses per class.
  * < 1KB of weights, about 100 integer multiply-adds per care action.
  */
 #define INPUTS 6
 #define HIDDEN 8
 #define OUTPUTS 6
-#define VARIANTS 8
+#define VARIANTS 16
 static const int8_t first[HIDDEN][INPUTS]={
  {0,2,0,-1,-1,5},
  {9,-2,0,1,0,-2},
@@ -36,32 +36,56 @@ static const char *const lines[OUTPUTS][VARIANTS]={
  {"I OWN THREE PERCENT OF THIS CRIB.","THE SHAREHOLDERS DEMAND JUICE.",
   "MY DIAPER HAS A NONCOMPETE.","I'LL FILE A COMPLAINT WITH HR.",
   "MY NAP SCHEDULE HAS A BOARD MEETING.","THE RATTLE NEEDS A REVIEW.",
-  "CAN I GET A RAISE IN PACIFIERS?","I'M PUTTING TEDDY ON PAYROLL."},
+  "CAN I GET A RAISE IN PACIFIERS?","I'M PUTTING TEDDY ON PAYROLL.",
+  "THE CRIB HAS A CORNER OFFICE.","PLEASE SIGN MY PLAYTIME INVOICE.",
+  "MY BIB IS BUSINESS CASUAL.","I AM NEGOTIATING MORE CUDDLES.",
+  "THE MOBILE IS MY VICE PRESIDENT.","MY FIRST WORD WAS OVERHEAD.",
+  "I KEEP MY TOYS ON THE CLOCK.","THE PACIFIER BUDGET IS BALANCED."},
  /* Hunger / bottle requests. */
  {"THIS BOTTLE HAS MICROTRANSACTIONS.","WHERE ARE MY LUNCH BENEFITS?",
   "MY MILK HAS AN EXPIRATION POLICY.","I'M SUING THE SNACK CABINET.",
   "THE BOTTLE LINE HAS A WAITLIST.","SNACK TIME IS A CORE BENEFIT.",
-  "THIS FORMULA IS OUT OF STOCK.","THE HIGH CHAIR IS A FOOD COURT."},
+  "THIS FORMULA IS OUT OF STOCK.","THE HIGH CHAIR IS A FOOD COURT.",
+  "MY TUMMY IS CALLING A MEETING.","MILK IS AN ESSENTIAL SERVICE.",
+  "WHERE IS MY SNACK ALLOCATION?","PLEASE APPROVE MY BOTTLE REQUEST.",
+  "I DEMAND A LUNCH RECESS.","MY BIB IS READY FOR BUSINESS.",
+  "THE TUMMY DEPARTMENT IS EMPTY.","THIS IS A SNACK EMERGENCY."},
  /* Sleep / low energy. */
  {"MY BEDTIME HAS TERMS OF SERVICE.","I NEED A FIVE-MINUTE SABBATICAL.",
   "WAKE ME WHEN THE MARKET RECOVERS.","I SLEEP IN A TAX-DEDUCTIBLE CRIB.",
   "PLEASE LOWER THE OFFICE LIGHTS.","I CLOCKED OUT BEFORE BEDTIME.",
-  "THE PILLOW REQUESTS PAID LEAVE.","MY DREAMS HAVE A LOADING SCREEN."},
+  "THE PILLOW REQUESTS PAID LEAVE.","MY DREAMS HAVE A LOADING SCREEN.",
+  "MY EYELIDS ARE CLOCKING OUT.","PLEASE POSTPONE MY NEXT MEETING.",
+  "THE CRIB IS OPEN FOR BUSINESS.","I REQUEST A PILLOW CONSULTATION.",
+  "MY YAWN IS OFFICIALLY ON RECORD.","LET THE TEDDY TAKE MY SHIFT.",
+  "I NEED A QUIET LITTLE MOMENT.","NAP TIME HAS MY FULL APPROVAL."},
  /* Play / happy social baby. */
  {"I AM THE MAYOR OF PLAYTIME.","THE TEDDY BEAR IS MY COFOUNDER.",
   "I MADE A CHART ABOUT HUGS.","EVERY RATTLE IS AN OPPORTUNITY.",
   "TEDDY AND I JUST WON THE RAFFLE.","THE RATTLE HAS ITS OWN PARADE.",
-  "PLAYTIME IS OUR BEST QUARTER.","I APPOINTED A CHIEF OF GIGGLES."},
+  "PLAYTIME IS OUR BEST QUARTER.","I APPOINTED A CHIEF OF GIGGLES.",
+  "LET'S OPEN THE FUN DEPARTMENT.","TEDDY IS READY FOR AN ADVENTURE.",
+  "THE TOYS REQUEST YOUR COMPANY.","I VOTE FOR MORE SILLY FACES.",
+  "WE SHOULD HOLD A RATTLE PARADE.","OUR GIGGLES ARE A JOINT VENTURE.",
+  "PLAYTIME IS A VERY GOOD BUSINESS.","YOU MAKE MY CRIB FEEL LIKE HOME."},
  /* Glitch / surreal. */
  {"ERROR: BABY HAS TOO MANY TABS.","MY SPOON JUST TURNED INTO A JPEG.",
   "THE CRIB IS IN DEBUG MODE.","WHY IS THE FLOOR IN LOWERCASE?",
   "MY TOES JUST FAILED A UNIT TEST.","THE MOBILE IS IN DEBUG MODE.",
-  "WHO MOVED THE CRIB'S HITBOX?","THIS NIGHTLIGHT NEEDS A PATCH."},
+  "WHO MOVED THE CRIB'S HITBOX?","THIS NIGHTLIGHT NEEDS A PATCH.",
+  "MY BIB JUST LOST ITS PERMISSIONS.","THE WALLPAPER IS WAITING FOR INPUT.",
+  "THE SPOON RETURNED AN EMPTY VALUE.","MY RATTLE HAS A MISSING TEXTURE.",
+  "WHY IS TEDDY ASKING FOR A REBOOT?","THE NIGHTLIGHT KNOWS A SECRET.",
+  "I FOUND A BUG IN MY BEDTIME.","MY GIGGLE IS STUCK IN A LOOP."},
  /* Chaotic / rebellious. */
  {"WE HAVE UNIONIZED THE TOYS.","THIS NURSERY NEEDS A MANAGER.",
   "MY TANTRUM HAS A PRESS RELEASE.","I AM FILING A NOISE COMPLAINT.",
   "THE PLUSHIES VOTED FOR RECESS.","THIS TANTRUM IS A GROUP PROJECT.",
-  "I'M AUDITING THE COOKIE JAR.","THE CRIB HAS DECLARED STRIKE."}
+  "I'M AUDITING THE COOKIE JAR.","THE CRIB HAS DECLARED STRIKE.",
+  "THE TOYS DEMAND A RECOUNT.","MY FUSSING HAS A LEGAL TEAM.",
+  "I REQUEST IMMEDIATE RECESS.","TEDDY HAS FILED AN APPEAL.",
+  "THIS MEETING NEEDS A TIME OUT.","I AM NOT APPROVING THAT SCHEDULE.",
+  "MY RATTLE CALLS FOR A VOTE.","THE NURSERY NEEDS A QUIET BREAK."}
 };
 static void features(const Game *s,Care action,int8_t x[INPUTS]){
  x[0]=(int8_t)(((int)s->hunger-50)/5);
@@ -121,14 +145,16 @@ const char *dialogue_reply(Game *state,Care action){
   * No new Game field, transcript buffer or runtime text allocation. */
  return lines[intent][(x>>12)&(VARIANTS-1u)];
 }
-/* Twelve authored recollections, selected only after a corresponding
+/* Twenty-four authored recollections, selected only after a corresponding
  * event really happened. Static ROM text, not a generated transcript.
  * Every line fits one 36-character nursery speech row. */
-#define MEMORY_KINDS 6
+#define MEMORY_KINDS DIALOGUE_EVENT_MATCH_SPRINT
 #define MEMORY_VARIANTS 2
 #define MEMORY_CAPACITY 4u
 #define MEMORY_MAX_AGE 8u
 #define NO_REPLY UINT8_MAX
+_Static_assert(OUTPUTS*VARIANTS+MEMORY_KINDS*MEMORY_VARIANTS<=NO_REPLY,
+               "Reply identifiers must fit in the session-only byte");
 static const char *const memories[MEMORY_KINDS][MEMORY_VARIANTS]={
  {"THAT BOTTLE HIT THE SPOT. THANK YOU.",
   "THE LAST BOTTLE EARNED FIVE STARS."},
@@ -141,7 +167,19 @@ static const char *const memories[MEMORY_KINDS][MEMORY_VARIANTS]={
  {"THAT ARCADE LOSS IS OFF THE RECORD.",
   "ONE LOSS WILL NOT CANCEL PLAYTIME."},
  {"THAT QUIET CRIB NAP WAS FIRST CLASS.",
-  "THE DARK, QUIET CRIB HELPED ME REST."}
+  "THE DARK, QUIET CRIB HELPED ME REST."},
+ {"YOUR LULLABY HELPED ME SETTLE.",
+  "THAT LULLABY WAS SO PEACEFUL."},
+ {"PEEKABOO WAS A LOVELY SURPRISE.",
+  "LET US PLAY PEEKABOO AGAIN SOON."},
+ {"OUR TOY MATCH WAS A TEAM EFFORT.",
+  "TOY MATCH MADE THE TOYS SO HAPPY."},
+ {"WE REMEMBERED THE WHOLE ECHO.",
+  "OUR ECHO PATTERN GREW TOGETHER."},
+ {"WE GOT THE REVERSE PATTERN RIGHT.",
+  "REVERSE WAS A FUN BRAIN TWISTER."},
+ {"WE FINISHED THE TOY SPRINT!",
+  "THAT SPRINT MADE TEDDY CHEER."}
 };
 void dialogue_memory_reset(DialogueMemory *memory,uint32_t day){
  if(!memory)return;
@@ -181,7 +219,7 @@ static void memory_record(DialogueMemory *memory,DialogueEvent event){
 }
 void dialogue_memory_event(DialogueMemory *memory,DialogueEvent event,
                            uint32_t day){
- if(!memory||event<DIALOGUE_EVENT_FEED||event>DIALOGUE_EVENT_QUIET_REST)
+ if(!memory||event<DIALOGUE_EVENT_FEED||event>DIALOGUE_EVENT_MATCH_SPRINT)
   return;
  memory_sync_day(memory,day);
  /* Successful quiet rest completes the NAP just recorded by care. It
@@ -213,7 +251,8 @@ const char *dialogue_contextual_reply(DialogueMemory *memory,
   if(intent==0||intent==3){
    for(i=0;i<memory->count;i++){
     DialogueMemoryEntry *entry=&memory->recent[i];
-    if(!entry->spoken){
+    if(!entry->spoken&&entry->kind>=DIALOGUE_EVENT_FEED&&
+       entry->kind<=DIALOGUE_EVENT_MATCH_SPRINT){
      unsigned kind=(unsigned)entry->kind-1u;
      unsigned variant=(state->rng>>16)&1u;
      reply=OUTPUTS*VARIANTS+kind*MEMORY_VARIANTS+variant;
