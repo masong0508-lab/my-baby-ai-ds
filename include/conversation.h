@@ -18,7 +18,13 @@ typedef enum {
  CONVERSATION_EVENT_FEED=1,CONVERSATION_EVENT_CHAT,
  CONVERSATION_EVENT_PLAY,CONVERSATION_EVENT_NAP,
  CONVERSATION_EVENT_ARCADE_WIN,CONVERSATION_EVENT_ARCADE_LOSS,
- CONVERSATION_EVENT_QUIET_REST
+ CONVERSATION_EVENT_QUIET_REST,
+ CONVERSATION_EVENT_LULLABY,
+ CONVERSATION_EVENT_PEEKABOO,
+ CONVERSATION_EVENT_MATCH_CLASSIC,
+ CONVERSATION_EVENT_MATCH_ECHO,
+ CONVERSATION_EVENT_MATCH_REVERSE,
+ CONVERSATION_EVENT_MATCH_SPRINT
 } ConversationEvent;
 typedef enum {
  CONVERSATION_FEEL_OK=0,CONVERSATION_FEEL_HUNGRY,
@@ -36,6 +42,12 @@ typedef enum {
  CONVERSATION_IMAGINE_DREAMS,CONVERSATION_IMAGINE_WORLD,
  CONVERSATION_ACK_LIKE,CONVERSATION_ACK_RATED,
  CONVERSATION_ASK_FIRST,CONVERSATION_CARE_THANKS,
+ CONVERSATION_MEMORY_LULLABY,
+ CONVERSATION_MEMORY_PEEKABOO,
+ CONVERSATION_MEMORY_MATCH_CLASSIC,
+ CONVERSATION_MEMORY_MATCH_ECHO,
+ CONVERSATION_MEMORY_MATCH_REVERSE,
+ CONVERSATION_MEMORY_MATCH_SPRINT,
  CONVERSATION_TOPIC_COUNT
 } ConversationTopic;
 /* Exactly 40 bytes. Only explicit LIKE/ELSE feedback trains this profile.
@@ -68,6 +80,11 @@ void conversation_session_reset(ConversationSession *session,uint32_t day,
                                  uint32_t seed);
 void conversation_record_care(ConversationSession *session,const Game *before,
                                const Game *after,Care action);
+/* Record exactly one successful nursery activity using its real before
+ * and after care values. Unlike ordinary care, activities retain their
+ * specific identities in the session's four-fact history. */
+void conversation_record_activity(ConversationSession *session,const Game *before,
+                                  const Game *after,ConversationEvent event);
 /* Only completed outcomes and successful quiet rest belong here. detail
  * may be the actual cabinet id; it never alters or unlocks gameplay. */
 void conversation_record_event(ConversationSession *session,

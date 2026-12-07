@@ -1,0 +1,9 @@
+# TALK activity memories and reply-selection optimization
+
+Base ae6ac8f1f5967bc45fb315a9394e2a77f282fde5; both DS workflows and all eleven jobs verified green.
+
+Append six event kinds and six topics without changing earlier numeric IDs. Each new topic has nine unique two-row responses (three speaking styles, three variants); total 324 typed conversation entries. All previous 270 entries remain in order. Successful lullaby, Peekaboo, Classic, Echo, Reverse and Sprint record their own facts with the real care delta, rather than creating or refreshing generic PLAY/CHAT facts. No duplicate event or extra age increment. Lullaby can still satisfy a request for company. Urgent needs, day resets, expiry, follow-up continuity, style training, original 40-byte persisted profile and 68-byte session remain intact. No changes to Game or save schemas. The source call sites remain success-only.
+
+For reply selection, construct the nine history distances in one eight-slot scan rather than up to 72 history-slot reads. Most recent duplicate wins; candidate scores, salt, tie-break order and profile training remain unchanged. Nine temporary bytes, no persistent RAM growth. This is an operation-count improvement, not a measured FPS increase.
+
+Local isolated C verification of the exact new distance helper against the original per-id loop passed 73,728 generated histories and 663,552 candidate comparisons under strict C11 and UBSan. The full local clone is blocked by DNS. Catalog additions were checked for unique texts, supported glyphs and maximum row width before creating the commit. Integrated tests now exercise each of the new topics and variants through actual completed activities, verify recency, expiry, urgent needs, rating continuity, useful lullaby request fulfillment, invalid events and independent history-distance parity. Full exact-main host and native CI remain required for release certification. No workflows or existing tests removed.

@@ -3,6 +3,7 @@
 #include <string.h>
 #include "conversation.h"
 #include "dialogue.h"
+#include "toy_match.h"
 typedef struct {
  Game game;
  ConversationProfile profile;
@@ -63,6 +64,46 @@ static void arcade_result(Fixture *f,int won){
  conversation_record_event(&f->session,won?CONVERSATION_EVENT_ARCADE_WIN:
                               CONVERSATION_EVENT_ARCADE_LOSS,a.id,f->game.days);
  assert(memcmp(&before,&f->game,sizeof(before))==0);
+}
+/* Exercise genuine completed activities, not fabricated memory records. */
+static void activity_result(Fixture *f,ConversationEvent event){
+ Game before=f->game;
+ if(event==CONVERSATION_EVENT_LULLABY){
+  assert(game_room_soothe(&f->game));
+ }else if(event==CONVERSATION_EVENT_PEEKABOO){
+  NurseryPeek peek;
+  assert(game_peek_start(&f->game,&peek));
+  for(unsigned i=0;i<3u;i++){
+   while(peek.phase==PEEK_WAIT)(void)game_peek_tick(&peek);
+   assert(peek.phase==PEEK_OPEN&&game_peek_tap(&f->game,&peek));
+  }
+  assert(peek.phase==PEEK_WON);
+ }else{
+  ToyMatch match;
+  unsigned mode=(unsigned)(event-CONVERSATION_EVENT_MATCH_CLASSIC);
+  assert(toy_match_start_mode(&f->game,&match,77u,mode));
+  for(unsigned round=0;round<MATCH_ROUNDS;round++){
+   while(match.phase==MATCH_SHOW||match.phase==MATCH_GAP)
+    (void)toy_match_tick(&match);
+   unsigned n=toy_match_length(&match);
+   assert(match.phase==MATCH_INPUT);
+   for(unsigned j=0;j<n;j++){
+    unsigned i=mode==MATCH_MODE_REVERSE?n-1u-j:j;
+    int result=toy_match_pick(&f->game,&match,match.notes[i]);
+    assert(result==(j+1u<n?MATCH_CORRECT:
+                      round+1u<MATCH_ROUNDS?MATCH_ROUND:MATCH_SUCCESS));
+   }
+  }
+  assert(match.phase==MATCH_WON);
+ }
+ Game after=f->game;
+ conversation_record_activity(&f->session,&before,&f->game,event);
+ assert(!memcmp(&after,&f->game,sizeof(after)));
+ assert(f->session.facts[0].kind==event&&f->session.facts[0].age==0u);
+ assert(f->session.facts[0].effect==(event==CONVERSATION_EVENT_LULLABY?
+                      (unsigned)(after.mood-before.mood):
+                      (unsigned)(before.energy-after.energy)));
+ assert(before.dollars==after.dollars&&before.wins==after.wins);
 }
 static void prefer_style(ConversationProfile *profile,unsigned style){
  conversation_profile_reset(profile);
@@ -144,6 +185,13 @@ static void prepare_topic(Fixture *f,ConversationTopic topic){
  case CONVERSATION_REPEAT_CARE:
   for(unsigned i=0;i<3u;i++)(void)care(f,FEED,0);
   break;
+
+ case CONVERSATION_MEMORY_LULLABY:activity_result(f,CONVERSATION_EVENT_LULLABY);break;
+ case CONVERSATION_MEMORY_PEEKABOO:activity_result(f,CONVERSATION_EVENT_PEEKABOO);break;
+ case CONVERSATION_MEMORY_MATCH_CLASSIC:activity_result(f,CONVERSATION_EVENT_MATCH_CLASSIC);break;
+ case CONVERSATION_MEMORY_MATCH_ECHO:activity_result(f,CONVERSATION_EVENT_MATCH_ECHO);break;
+ case CONVERSATION_MEMORY_MATCH_REVERSE:activity_result(f,CONVERSATION_EVENT_MATCH_REVERSE);break;
+ case CONVERSATION_MEMORY_MATCH_SPRINT:activity_result(f,CONVERSATION_EVENT_MATCH_SPRINT);break;
  case CONVERSATION_CARE_THANKS:
   f->game.hunger=90;
   assert(ask(f,CONVERSATION_NEED)->topic==CONVERSATION_NEED_FOOD);
@@ -190,7 +238,8 @@ static void all_responses_reachable(void){
    reply=ask(&f,CONVERSATION_REMEMBER);
   else if(topic>=CONVERSATION_NEED_FOOD&&topic<=CONVERSATION_NEED_NONE)
    reply=ask(&f,CONVERSATION_NEED);
-  else if(topic>=CONVERSATION_MEMORY_FEED&&topic<=CONVERSATION_TIRED_PLAY)
+  else if((topic>=CONVERSATION_MEMORY_FEED&&topic<=CONVERSATION_TIRED_PLAY)||
+          (topic>=CONVERSATION_MEMORY_LULLABY&&topic<=CONVERSATION_MEMORY_MATCH_SPRINT))
    reply=ask(&f,CONVERSATION_REMEMBER);
   else reply=ask(&f,CONVERSATION_HOW);
   assert(reply->topic==topic&&reply->style==style);
@@ -391,6 +440,44 @@ static void bounds_and_invalid_inputs(void){
  conversation_profile_reset(NULL);conversation_session_reset(NULL,1,0);
  conversation_record_care(NULL,&f.game,&f.game,FEED);
 }
+static void activity_memory_continuity(void){
+ Fixture f;
+ /* Distinct activities must not evict a generic PLAY fact simply because
+  * they share a care category. New facts are only added on real success. */
+ reset(&f,17);f.game.energy=100;f.game.hunger=10;
+ (void)care(&f,PLAY,0);
+ activity_result(&f,CONVERSATION_EVENT_MATCH_ECHO);
+ activity_result(&f,CONVERSATION_EVENT_MATCH_REVERSE);
+ assert(f.session.fact_count==3u);
+ assert(f.session.facts[0].kind==CONVERSATION_EVENT_MATCH_REVERSE);
+ assert(f.session.facts[1].kind==CONVERSATION_EVENT_MATCH_ECHO);
+ assert(f.session.facts[2].kind==CONVERSATION_EVENT_PLAY);
+ assert(f.session.facts[2].age==2u);
+ assert(ask(&f,CONVERSATION_REMEMBER)->topic==CONVERSATION_MEMORY_MATCH_REVERSE);
+ (void)care(&f,FEED,0);
+ assert(ask(&f,CONVERSATION_MORE)->topic==CONVERSATION_MEMORY_MATCH_REVERSE);
+ assert(ask(&f,CONVERSATION_LIKE)->topic==CONVERSATION_ACK_LIKE);
+ assert(ask(&f,CONVERSATION_MORE)->topic==CONVERSATION_MEMORY_MATCH_REVERSE);
+ f.game.hunger=90;
+ assert(ask(&f,CONVERSATION_REMEMBER)->topic==CONVERSATION_NEED_FOOD);
+ f.game.hunger=20;
+ for(unsigned i=0;i<CONVERSATION_FACT_TTL;i++)(void)ask(&f,CONVERSATION_REMEMBER);
+ assert(f.session.fact_count==0u);
+ assert(ask(&f,CONVERSATION_REMEMBER)->topic==CONVERSATION_NO_MEMORY);
+ /* A successful lullaby still fulfills a genuine need for company. */
+ reset(&f,9);f.game.mood=38;
+ assert(ask(&f,CONVERSATION_NEED)->topic==CONVERSATION_NEED_COMPANY);
+ activity_result(&f,CONVERSATION_EVENT_LULLABY);
+ assert(f.session.request_met&&f.game.mood==44u);
+ assert(ask(&f,CONVERSATION_HOW)->topic==CONVERSATION_CARE_THANKS);
+ assert(ask(&f,CONVERSATION_REMEMBER)->topic==CONVERSATION_MEMORY_LULLABY);
+ ConversationSession before=f.session;
+ conversation_record_activity(&f.session,&f.game,&f.game,CONVERSATION_EVENT_PLAY);
+ conversation_record_activity(&f.session,&f.game,&f.game,(ConversationEvent)99);
+ assert(!memcmp(&before,&f.session,sizeof(before)));
+ f.game.days++;
+ assert(ask(&f,CONVERSATION_REMEMBER)->topic==CONVERSATION_NO_MEMORY);
+}
 int main(void){
  phase="catalog";
  catalog_and_encoder();
@@ -398,6 +485,8 @@ int main(void){
  all_responses_reachable();
  phase="memory";
  memory_continuity_and_expiry();
+ phase="activity memory";
+ activity_memory_continuity();
  phase="care";
  care_effects_and_requests();
  phase="urgent";

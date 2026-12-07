@@ -441,7 +441,7 @@ static void room_lullaby(uint32_t frame){
   return;
  }
  dialogue_memory_event(&memories,DIALOGUE_EVENT_LULLABY,baby.days);
- conversation_record_care(&conversation,&before,&baby,CHAT);
+ conversation_record_activity(&conversation,&before,&baby,CONVERSATION_EVENT_LULLABY);
  (void)observer_record_care(&shelter,&observer,&before,&baby,CHAT);
  pose=WORLD_BABY_REGROUP;pose_age=0;
  world_baby_motion_start(&care_motion,from,&baby,frame,pose);
@@ -492,7 +492,11 @@ static int room_match_step(uint32_t frame,int picked){
   };
   /* One completed activity, not a generic PLAY plus a duplicate memory. */
   dialogue_memory_event(&memories,match_memory[toy_match.mode],baby.days);
-  conversation_record_care(&conversation,&before,&baby,PLAY);
+  static const ConversationEvent match_facts[MATCH_MODE_COUNT]={
+   CONVERSATION_EVENT_MATCH_CLASSIC,CONVERSATION_EVENT_MATCH_ECHO,
+   CONVERSATION_EVENT_MATCH_REVERSE,CONVERSATION_EVENT_MATCH_SPRINT
+  };
+  conversation_record_activity(&conversation,&before,&baby,match_facts[toy_match.mode]);
   (void)observer_record_care(&shelter,&observer,&before,&baby,PLAY);
   pose=WORLD_BABY_CHEER;pose_age=0;
   world_baby_motion_start(&care_motion,from,&baby,frame,pose);
@@ -540,7 +544,7 @@ static int room_peek_step(uint32_t frame,int pressed){
   WorldBabyPose from=world_baby_pose(&before,frame,pose,pose_age,
                                      pose?&care_motion:0);
   dialogue_memory_event(&memories,DIALOGUE_EVENT_PEEKABOO,baby.days);
-  conversation_record_care(&conversation,&before,&baby,PLAY);
+  conversation_record_activity(&conversation,&before,&baby,CONVERSATION_EVENT_PEEKABOO);
   (void)observer_record_care(&shelter,&observer,&before,&baby,PLAY);
   pose=WORLD_BABY_CHEER;pose_age=0;
   world_baby_motion_start(&care_motion,from,&baby,frame,pose);

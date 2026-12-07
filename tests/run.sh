@@ -34,8 +34,10 @@ python3 tests/test_nds_drastic_banner.py
 /tmp/my_baby_ai_dialogue_test
 "${MBAI_HOST_CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -O2 ${MBAI_HOST_FLAGS:-} -Iinclude source/dialogue.c tests/test_dialogue_expansion.c -o /tmp/my_baby_ai_dialogue_expansion_test
 /tmp/my_baby_ai_dialogue_expansion_test
-"${MBAI_HOST_CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -O2 ${MBAI_HOST_FLAGS:-} -Iinclude source/game.c source/dialogue.c source/conversation.c tests/test_conversation.c -o /tmp/my_baby_ai_conversation_test
+"${MBAI_HOST_CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -O2 ${MBAI_HOST_FLAGS:-} -Iinclude source/game.c source/dialogue.c source/conversation.c source/toy_match.c tests/test_conversation.c -o /tmp/my_baby_ai_conversation_test
 /tmp/my_baby_ai_conversation_test
+"${MBAI_HOST_CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -O2 ${MBAI_HOST_FLAGS:-} -Iinclude source/game.c source/dialogue.c tests/test_conversation_history.c -o /tmp/my_baby_ai_conversation_history_test
+/tmp/my_baby_ai_conversation_history_test
 "${MBAI_HOST_CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -O2 ${MBAI_HOST_FLAGS:-} -Iinclude source/game.c source/dialogue.c source/conversation.c source/save.c source/conversation_save.c tests/test_conversation_save.c -o /tmp/my_baby_ai_conversation_save_test
 /tmp/my_baby_ai_conversation_save_test
 "${MBAI_HOST_CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -O2 ${MBAI_HOST_FLAGS:-} -Iinclude source/narrative_lm.c tests/test_narrative_lm.c -o /tmp/my_baby_ai_narrative_lm_test
